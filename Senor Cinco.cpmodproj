@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CP77Mod xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Name>Senor Cinco</Name>
+  <ModName>sr5</ModName>
+  <Author>spliffofdestiny</Author>
+  <Email />
+  <Description />
+  <Version>1.0.0</Version>
+  <ModIoId>-1</ModIoId>
+  <ModIoLogo />
+  <OpenProjectFiles>mod\sr5\pins\sr5_pins.inkatlas</OpenProjectFiles>
+  <OpenProjectFiles>base\open_world\combat_events\city_center\downtown\community\ce_cct_dtn_04_civs.community</OpenProjectFiles>
+  <OpenProjectFiles>base\open_world\combat_events\city_center\downtown\templates\community\cct_dtn_6th_street.community</OpenProjectFiles>
+  <OpenProjectFiles>base\open_world\combat_events\city_center\downtown\phases\ce_cct_dtn_07_phase.questphase</OpenProjectFiles>
+  <OpenProjectFiles>base\open_world\city_scenes\city_center\downtown\cs_cct_dtn_phase.questphase</OpenProjectFiles>
+  <OpenProjectFiles>base\open_world\dynamic_events\watson\little_china\de_wat_lch_phase.questphase</OpenProjectFiles>
+</CP77Mod>

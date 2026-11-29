@@ -1,0 +1,2 @@
+[INFO - 2026-11-28T18:23:35Z] Running REDscript 1.0.1
+[ERROR - 2026-11-28T18:23:35Z] Compilation failed: failed to open timestamp file 'C:\Users\Matthew\Documents\Senor Cinco\source\resources\r6\cache\final.redscripts.ts': The system cannot find the path specified. (os error 3)

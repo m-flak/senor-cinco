@@ -1,0 +1,10 @@
+mod\sr5\journal\sr5.journal
+mod\sr5\localization\en-us\onscreens\sr5.json
+mod\sr5\phases\sr5.questphase
+mod\sr5\pins\sr5_pins_1080.xbm
+mod\sr5\pins\sr5_pins.inkatlas
+mod\sr5\pins\sr5_pins.xbm
+mod\sr5\quest\sr5_root.questphase
+sr5_pins_1080.xbm
+sr5_pins.xbm
+sr5_root.questphase.json

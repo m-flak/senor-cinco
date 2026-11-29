@@ -1,0 +1,10 @@
+quest:
+  phases:
+    - path: mod\sr5\phases\sr5.questphase
+      parent: base\quest\cyberpunk2077.quest
+journal:
+  - mod\sr5\journal\sr5.journal
+localization:
+  onscreens:
+    en-us:
+      - mod\sr5\localization\en-us\onscreens\sr5.json

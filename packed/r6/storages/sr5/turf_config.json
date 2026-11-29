@@ -1,0 +1,332 @@
+{
+    "turfs": {
+        "arasaka_waterfront": {
+            "algo": {
+                "chaosCoeff": 0.5,
+                "core": false,
+                "decayCoeff": 0.7,
+                "floor": 20
+            },
+            "district": "Watson",
+            "districtId": 128,
+            "homeGang": 0,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "1": 34,
+                    "5": 33,
+                    "6": 33
+                }
+            },
+            "subdistrictId": 0
+        },
+        "arroyo": {
+            "algo": {
+                "chaosCoeff": 0.3,
+                "core": true,
+                "decayCoeff": 0.1,
+                "floor": 10
+            },
+            "district": "Santo Domingo",
+            "districtId": 117,
+            "homeGang": 7,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "5": 10,
+                    "7": 80,
+                    "10": 10
+                }
+            },
+            "subdistrictId": 3
+        },
+        "charter_hill": {
+            "algo": {
+                "chaosCoeff": 0.9,
+                "core": false,
+                "decayCoeff": 1.0,
+                "floor": 45
+            },
+            "district": "Westbrook",
+            "districtId": 131,
+            "homeGang": 0,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "3": 40,
+                    "5": 40,
+                    "7": 20
+                }
+            },
+            "subdistrictId": 30
+        },
+        "coastview": {
+            "algo": {
+                "chaosCoeff": 0.3,
+                "core": true,
+                "decayCoeff": 0.1,
+                "floor": 10
+            },
+            "district": "Pacifica",
+            "districtId": 110,
+            "homeGang": 4,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "4": 60,
+                    "5": 5,
+                    "9": 35
+                }
+            },
+            "subdistrictId": 34
+        },
+        "corpo_plaza": {
+            "algo": {
+                "chaosCoeff": 0.3,
+                "core": false,
+                "decayCoeff": 0.7,
+                "floor": 15
+            },
+            "district": "City Center",
+            "districtId": 33,
+            "homeGang": 0,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "1": 12,
+                    "3": 16,
+                    "4": 12,
+                    "5": 12,
+                    "6": 12,
+                    "7": 12,
+                    "8": 12,
+                    "9": 12
+                }
+            },
+            "subdistrictId": 42
+        },
+        "downtown": {
+            "algo": {
+                "chaosCoeff": 0.4,
+                "core": false,
+                "decayCoeff": 0.8,
+                "floor": 20
+            },
+            "district": "City Center",
+            "districtId": 33,
+            "homeGang": 0,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "1": 12,
+                    "3": 16,
+                    "4": 12,
+                    "5": 12,
+                    "6": 12,
+                    "7": 12,
+                    "8": 12,
+                    "9": 12
+                }
+            },
+            "subdistrictId": 62
+        },
+        "japantown": {
+            "algo": {
+                "chaosCoeff": 0.3,
+                "core": true,
+                "decayCoeff": 0.1,
+                "floor": 60
+            },
+            "district": "Westbrook",
+            "districtId": 131,
+            "homeGang": 5,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "1": 5,
+                    "3": 20,
+                    "5": 75
+                }
+            },
+            "subdistrictId": 72
+        },
+        "kabuki": {
+            "algo": {
+                "chaosCoeff": 1.0,
+                "core": false,
+                "decayCoeff": 1.0,
+                "floor": 45
+            },
+            "district": "Watson",
+            "districtId": 128,
+            "homeGang": 0,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "1": 15,
+                    "3": 45,
+                    "5": 40
+                }
+            },
+            "subdistrictId": 82
+        },
+        "little_china": {
+            "algo": {
+                "chaosCoeff": 1.0,
+                "core": false,
+                "decayCoeff": 1.0,
+                "floor": 45
+            },
+            "district": "Watson",
+            "districtId": 128,
+            "homeGang": 0,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "1": 35,
+                    "5": 65
+                }
+            },
+            "subdistrictId": 88
+        },
+        "north_oak": {
+            "algo": {
+                "chaosCoeff": 0.4,
+                "core": false,
+                "decayCoeff": 0.7,
+                "floor": 20
+            },
+            "district": "Westbrook",
+            "districtId": 131,
+            "homeGang": 0,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "5": 35,
+                    "6": 20,
+                    "9": 45
+                }
+            },
+            "subdistrictId": 99
+        },
+        "northside": {
+            "algo": {
+                "chaosCoeff": 0.3,
+                "core": true,
+                "decayCoeff": 0.1,
+                "floor": 10
+            },
+            "district": "Watson",
+            "districtId": 128,
+            "homeGang": 1,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "1": 80,
+                    "5": 20
+                }
+            },
+            "subdistrictId": 104
+        },
+        "rancho_coronado": {
+            "algo": {
+                "chaosCoeff": 0.8,
+                "core": false,
+                "decayCoeff": 0.5,
+                "floor": 25
+            },
+            "district": "Santo Domingo",
+            "districtId": 117,
+            "homeGang": 7,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "5": 10,
+                    "7": 65,
+                    "10": 25
+                }
+            },
+            "subdistrictId": 111
+        },
+        "the_glen": {
+            "algo": {
+                "chaosCoeff": 0.3,
+                "core": true,
+                "decayCoeff": 0.1,
+                "floor": 10
+            },
+            "district": "Heywood",
+            "districtId": 71,
+            "homeGang": 8,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "5": 5,
+                    "7": 20,
+                    "8": 75
+                }
+            },
+            "subdistrictId": 65
+        },
+        "vista_del_rey": {
+            "algo": {
+                "chaosCoeff": 0.9,
+                "core": false,
+                "decayCoeff": 1.0,
+                "floor": 35
+            },
+            "district": "Heywood",
+            "districtId": 71,
+            "homeGang": 0,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "5": 20,
+                    "7": 30,
+                    "8": 50
+                }
+            },
+            "subdistrictId": 123
+        },
+        "wellsprings": {
+            "algo": {
+                "chaosCoeff": 0.6,
+                "core": false,
+                "decayCoeff": 0.4,
+                "floor": 15
+            },
+            "district": "Heywood",
+            "districtId": 71,
+            "homeGang": 8,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "5": 15,
+                    "7": 20,
+                    "8": 65
+                }
+            },
+            "subdistrictId": 129
+        },
+        "west_wind_estate": {
+            "algo": {
+                "chaosCoeff": 0.4,
+                "core": true,
+                "decayCoeff": 0.2,
+                "floor": 15
+            },
+            "district": "Pacifica",
+            "districtId": 110,
+            "homeGang": 9,
+            "reinforcementScores": {
+                "capacity": 13,
+                "scores": {
+                    "4": 20,
+                    "5": 5,
+                    "9": 75
+                }
+            },
+            "subdistrictId": 130
+        }
+    }
+}

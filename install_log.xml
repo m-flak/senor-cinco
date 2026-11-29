@@ -1,0 +1,35 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<InstalLog Project="Senor Cinco" Build_date="11/29/2026 1:09:30 AM">
+  <Files>
+    <Directory Path="T:\SteamLibrary\steamapps\common\Cyberpunk 2077\archive">
+      <Directory Path="T:\SteamLibrary\steamapps\common\Cyberpunk 2077\archive\pc">
+        <Directory Path="T:\SteamLibrary\steamapps\common\Cyberpunk 2077\archive\pc\mod">
+          <file>T:\SteamLibrary\steamapps\common\Cyberpunk 2077\archive\pc\mod\sr5.archive</file>
+          <file>T:\SteamLibrary\steamapps\common\Cyberpunk 2077\archive\pc\mod\sr5.archive.xl</file>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Directory Path="T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6">
+      <Directory Path="T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\logs">
+        <file>T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\logs\redscript_rCURRENT.log</file>
+      </Directory>
+      <Directory Path="T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\scripts">
+        <Directory Path="T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\scripts\sr5">
+          <file>T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\scripts\sr5\FactionManagement.reds</file>
+          <file>T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\scripts\sr5\SenorCincoCore.reds</file>
+          <file>T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\scripts\sr5\SenorCincoUIDService.reds</file>
+          <file>T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\scripts\sr5\TurfSystem.reds</file>
+          <Directory Path="T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\scripts\sr5\Ui">
+            <file>T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\scripts\sr5\Ui\StatusWindow.reds</file>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Path="T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\storages">
+        <Directory Path="T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\storages\sr5">
+          <file>T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\storages\sr5\settings.json</file>
+          <file>T:\SteamLibrary\steamapps\common\Cyberpunk 2077\r6\storages\sr5\turf_config.json</file>
+        </Directory>
+      </Directory>
+    </Directory>
+  </Files>
+</InstalLog>
