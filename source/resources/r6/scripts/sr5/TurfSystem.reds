@@ -23,6 +23,9 @@ public class Turf {
     private let m_subdistrict: Int32;
     private let m_lastvisited: Int32;
 
+    // This turf's missions, owned by TurfSystem. Rebuilt by LinkMissions().
+    private let m_missions: [wref<TurfMission>];
+
     public static func Deserialize(map: ref<JsonMap>, opt name: String) -> ref<Turf> {
         if !IsDefined(map) {
             return null;
@@ -86,6 +89,18 @@ public class Turf {
 
     public final func GetName() -> String {
         return this.m_name;
+    }
+
+    public final func GetMissions() -> [wref<TurfMission>] {
+        return this.m_missions;
+    }
+
+    public final func ClearMissions() {
+        ArrayClear(this.m_missions);
+    }
+
+    public final func LinkMission(mission: wref<TurfMission>) {
+        ArrayPush(this.m_missions, mission);
     }
 
     public final func GetDistrict() -> Int32 {
@@ -160,9 +175,14 @@ public class TurfLossEvent extends TurfActEvent {
     protected func ExecuteInternal(opt payload: ref<IPayload>) {
         let p: ref<TurfPayload> = payload as TurfPayload;
         let card: wref<FactionScoreCard> = p.turf.GetScoreCard();
-        p.turf.SetOwner(card.GetTopRival(p.faction));
+        let rival: FactionIdentifier = card.GetTopRival(p.faction);
         // upper bound is exclusive; a floor above 50 collapses to exactly 50
         card.SetScore(p.faction, RandRange(Min(p.turf.GetVariables().floor, 50), 51));
+        // after the score reset, so missions don't react to the old score
+        let turfsys: ref<TurfSystem> = TurfSystem.GetInstance(GetGameInstance());
+        if IsDefined(turfsys) {
+            turfsys.SetTurfOwner(p.turf, rival);
+        }
 
         let msg: SimpleScreenMessage;
         msg.isShown = true;
@@ -178,6 +198,7 @@ public class TurfLossEvent extends TurfActEvent {
 public class TurfSystem extends ScriptableSystem {
     private let m_player: wref<PlayerPuppet>;
     private let m_turfs: [ref<Turf>];
+    private let m_missions: [ref<TurfMission>];
     private let m_killGangerPoints: Int32;
     private let m_lucky: [ref<TurfActEvent>];
     private let m_unlucky: [ref<TurfActEvent>];
@@ -217,6 +238,9 @@ public class TurfSystem extends ScriptableSystem {
     }
 
     public func OnDetach() {
+        for mission in this.m_missions {
+            mission.StopListening();
+        }
         this.UnregisterDayUpdateCallback();
     }
 
@@ -241,6 +265,8 @@ public class TurfSystem extends ScriptableSystem {
             this.RebuildIndex();
         }
 
+        this.LoadMissions(cfgRoot.Map("turfs"));
+
         this.RegisterDayUpdateCallback();
         this.SyncCurrentTurf();
     }
@@ -254,6 +280,122 @@ public class TurfSystem extends ScriptableSystem {
             return null;
         }
         return this.m_bySubdistrict[subdistrictId];
+    }
+
+    public final func IsPlayerTurf(turf: wref<Turf>) -> Bool {
+        return IsDefined(turf) && Equals(turf.GetOwner(), this.GetPlayerFaction());
+    }
+
+    // 0 if the turf has no scores.
+    public final func GetPlayerScore(turf: wref<Turf>) -> Int32 {
+        if !IsDefined(turf) || !IsDefined(turf.GetScoreCard()) {
+            return 0;
+        }
+        return turf.GetScoreCard().GetScore(this.GetPlayerFaction());
+    }
+
+    // Every owner change goes through here so missions can react to it.
+    public final func SetTurfOwner(turf: wref<Turf>, faction: FactionIdentifier) {
+        if !IsDefined(turf) || Equals(turf.GetOwner(), faction) {
+            return;
+        }
+        let wasMine: Bool = this.IsPlayerTurf(turf);
+        turf.SetOwner(faction);
+        if wasMine {
+            for mission in turf.GetMissions() {
+                mission.OnTurfLost(turf);
+            }
+        }
+        this.EvaluateMissions(turf);
+    }
+
+    // Call after a turf's score or owner changed. Only touches its missions.
+    public final func EvaluateMissions(turf: wref<Turf>) {
+        if !IsDefined(turf) || !this.IsStarted() {
+            return;
+        }
+        for mission in turf.GetMissions() {
+            mission.Evaluate(turf);
+        }
+    }
+
+    public final func ApplyMissionScore(subdistrictId: Int32, delta: Int32) {
+        let turf: wref<Turf> = this.GetTurfBySubdistrict(subdistrictId);
+        if IsDefined(turf) && IsDefined(turf.GetScoreCard()) {
+            let vars: TurfAlgoVars = turf.GetVariables();
+            turf.GetScoreCard().AdjustScore(this.GetPlayerFaction(), delta, vars.floor);
+            this.EvaluateMissions(turf);
+        }
+    }
+
+    // Safe to call any time: does nothing until SR5 is started and both the
+    // turfs and the missions are loaded (their order differs on load).
+    public final func SyncMissions() {
+        this.LinkMissions();
+        if !this.IsStarted() || ArraySize(this.m_turfs) == 0 {
+            return;
+        }
+        for mission in this.m_missions {
+            let turf: wref<Turf> = this.GetTurfBySubdistrict(mission.GetSubdistrict());
+            if IsDefined(turf) {
+                mission.Sync(turf);
+            } else {
+                RedLog.AppendLevel("sr5", "ERROR", "Mission " + mission.GetId()
+                    + " has no loaded turf in subdistrict " + IntToString(mission.GetSubdistrict()));
+            }
+        }
+    }
+
+    private final func LinkMissions() {
+        for turf in this.m_turfs {
+            turf.ClearMissions();
+        }
+        for mission in this.m_missions {
+            let turf: wref<Turf> = this.GetTurfBySubdistrict(mission.GetSubdistrict());
+            if IsDefined(turf) {
+                turf.LinkMission(mission);
+            }
+        }
+    }
+
+    // Always from the config, never from turf_state, so missions added later
+    // reach existing saves.
+    private final func LoadMissions(turfs: ref<JsonMap>) {
+        for old in this.m_missions {
+            old.StopListening();
+        }
+        ArrayClear(this.m_missions);
+        if !IsDefined(turfs) {
+            return;
+        }
+        for name in turfs.KeyList() {
+            let turfCfg: ref<JsonMap> = turfs.Map(name);
+            if IsDefined(turfCfg) && turfCfg.Contains("missions") {
+                // -1 matches no turf; 0 is a real subdistrict (Arasaka Waterfront)
+                let subdistrict: Int32 = turfCfg.Int("subdistrictId", -1);
+                let list: ref<JsonList> = turfCfg.List("missions");
+                let i: Int32 = 0;
+                while IsDefined(list) && i < list.Size() {
+                    this.AddMission(TurfMission.Deserialize(list.MapAt(i), subdistrict, this), name);
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    private final func AddMission(mission: ref<TurfMission>, turfName: String) {
+        if !IsDefined(mission) {
+            RedLog.AppendLevel("sr5", "ERROR", "Mission without an id, or with a bad class, in turf " + turfName);
+            return;
+        }
+        for other in this.m_missions {
+            if Equals(other.GetId(), mission.GetId()) {
+                RedLog.AppendLevel("sr5", "ERROR", "Duplicate mission id " + mission.GetId() + " in turf " + turfName);
+                return;
+            }
+        }
+        ArrayPush(this.m_missions, mission);
+        mission.StartListening();
     }
 
     public final func GetCurrentTurf() -> wref<Turf> {
@@ -315,6 +457,7 @@ public class TurfSystem extends ScriptableSystem {
             let vars: TurfAlgoVars = turf.GetVariables();
             turf.GetScoreCard().AdjustScore(this.GetPlayerFaction(), -this.m_killGangerPoints, vars.floor);
         }
+        this.EvaluateMissions(turf);
     }
 
     private final func CancelVisitTimer() {
@@ -353,7 +496,7 @@ public class TurfSystem extends ScriptableSystem {
         return GameInstance.GetQuestsSystem(this.GetGameInstance()).GetFact(n"sr5_started") != 0;
     }
 
-    private final func GetPlayerFaction() -> FactionIdentifier {
+    public final func GetPlayerFaction() -> FactionIdentifier {
         return MakeFactionIdentifier(GameInstance.GetQuestsSystem(this.GetGameInstance()).GetFact(n"sr5_faction"));
     }
 
@@ -430,6 +573,8 @@ public class TurfSystem extends ScriptableSystem {
                     this.RollDailyEvent(turf, faction);
                 }
             }
+
+            this.EvaluateMissions(turf);
         }
     }
 
@@ -455,6 +600,7 @@ public class TurfSystem extends ScriptableSystem {
         this.RebuildIndex();
         // Turf objects were just replaced; re-resolve where the player is.
         this.SyncCurrentTurf();
+        this.SyncMissions();
 
         let service: ref<SenorCincoUIDService> = SenorCincoUIDService.GetInstance();
         if IsDefined(service) {

@@ -93,6 +93,7 @@ public class SenorCincoCore extends ScriptableSystem {
         ModSettings.RegisterListenerToModifications(this);
         this.m_ready = true;
         this.SetFact(n"sr5_started", 1);
+        this.m_turfsys.SyncMissions();
         RedLog.AppendLevel("sr5", "INFO", "SR5 / Senor Cinco has been successfully initialized and readied!!");
     }
 
@@ -109,6 +110,7 @@ public class SenorCincoCore extends ScriptableSystem {
             } else {
                 this.m_ready = true;
                 this.SetFact(n"sr5_started", 1);
+                this.m_turfsys.SyncMissions();
             }
         }
     }

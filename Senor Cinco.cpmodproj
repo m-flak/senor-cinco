@@ -8,10 +8,11 @@
   <Version>1.0.0</Version>
   <ModIoId>-1</ModIoId>
   <ModIoLogo />
-  <OpenProjectFiles>mod\sr5\pins\sr5_pins.inkatlas</OpenProjectFiles>
-  <OpenProjectFiles>base\open_world\combat_events\city_center\downtown\community\ce_cct_dtn_04_civs.community</OpenProjectFiles>
-  <OpenProjectFiles>base\open_world\combat_events\city_center\downtown\templates\community\cct_dtn_6th_street.community</OpenProjectFiles>
-  <OpenProjectFiles>base\open_world\combat_events\city_center\downtown\phases\ce_cct_dtn_07_phase.questphase</OpenProjectFiles>
-  <OpenProjectFiles>base\open_world\city_scenes\city_center\downtown\cs_cct_dtn_phase.questphase</OpenProjectFiles>
-  <OpenProjectFiles>base\open_world\dynamic_events\watson\little_china\de_wat_lch_phase.questphase</OpenProjectFiles>
+  <OpenProjectFiles>base\open_world\dynamic_events\westbrook\japantown\communities\de_wbr_jpn_01.community</OpenProjectFiles>
+  <OpenProjectFiles>base\open_world\community\westbrook\japan_town\communities\de_wbr_jpn_01_com.community</OpenProjectFiles>
+  <OpenProjectFiles>base\quest\main_quests\part1\q105\phases\q105_setup_lizzy.questphase</OpenProjectFiles>
+  <OpenProjectFiles>base\quest\main_quests\part1\q105\phases\q105_lizzy.questphase</OpenProjectFiles>
+  <OpenProjectFiles>base\open_world\fixers\wakako\scenes\wakako_okada_default.scene</OpenProjectFiles>
+  <OpenProjectFiles>base\localization\en-us\subtitles\open_world\voicesets\vset_wakako_okada.json</OpenProjectFiles>
+  <OpenProjectFiles>base\localization\en-us\subtitles\open_world\fixers\wakako_okada_default.json</OpenProjectFiles>
 </CP77Mod>
