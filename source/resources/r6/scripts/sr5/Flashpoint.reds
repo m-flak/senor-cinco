@@ -27,6 +27,15 @@ public class Flashpoint extends TurfMission {
     // Losing the turf isn't enough to reopen this, the score gate decides.
     public func OnTurfLost(turf: wref<Turf>) -> Void {}
 
+    // Unlike Evaluate(), also closes one the new gang hasn't earned.
+    public func OnGangSwitched(turf: wref<Turf>) -> Void {
+        if this.GetSystem().GetPlayerScore(turf) < this.m_minScore {
+            this.Close();
+        } else {
+            this.Evaluate(turf);
+        }
+    }
+
     protected func OnWon(turf: wref<Turf>) -> Void {
         this.GetSystem().SetTurfOwner(turf, this.GetSystem().GetPlayerFaction());
     }

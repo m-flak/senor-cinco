@@ -10,6 +10,7 @@ import sr5.Ui.*
 //
 //   <id>_open    script -> graph: 1 = may start
 //   <id>_result  graph -> script: 1 = won, 2 = lost (script resets it to 0)
+//   <id>_active  graph -> script: 1 while being played (blocks switching gangs)
 //   <id>_done    script only: has been won before
 //   <id>_known   script only: has been opened or closed at least once
 //
@@ -49,6 +50,14 @@ public class TurfMission {
     // The player just lost this turf.
     public func OnTurfLost(turf: wref<Turf>) -> Void {
         if this.m_repeatable {
+            this.Open();
+        }
+    }
+
+    // The player just switched gangs; scores and ownership now read as the
+    // new gang's. Reopens finished repeatables unless the new gang owns it.
+    public func OnGangSwitched(turf: wref<Turf>) -> Void {
+        if this.m_repeatable && !this.m_system.IsPlayerTurf(turf) {
             this.Open();
         }
     }
@@ -101,6 +110,11 @@ public class TurfMission {
 
     public final func IsOpen() -> Bool {
         return this.Read(this.OpenFact()) != 0;
+    }
+
+    // Being played, or finished with the result not handled yet.
+    public final func IsActive() -> Bool {
+        return this.Read(this.Fact("_active")) != 0 || this.Read(this.ResultFact()) != 0;
     }
 
     public final func IsDone() -> Bool {

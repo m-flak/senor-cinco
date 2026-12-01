@@ -5,14 +5,7 @@
   <Author>spliffofdestiny</Author>
   <Email />
   <Description />
-  <Version>1.0.0</Version>
+  <Version>0.0.2</Version>
   <ModIoId>-1</ModIoId>
   <ModIoLogo />
-  <OpenProjectFiles>base\open_world\dynamic_events\westbrook\japantown\communities\de_wbr_jpn_01.community</OpenProjectFiles>
-  <OpenProjectFiles>base\open_world\community\westbrook\japan_town\communities\de_wbr_jpn_01_com.community</OpenProjectFiles>
-  <OpenProjectFiles>base\quest\main_quests\part1\q105\phases\q105_setup_lizzy.questphase</OpenProjectFiles>
-  <OpenProjectFiles>base\quest\main_quests\part1\q105\phases\q105_lizzy.questphase</OpenProjectFiles>
-  <OpenProjectFiles>base\open_world\fixers\wakako\scenes\wakako_okada_default.scene</OpenProjectFiles>
-  <OpenProjectFiles>base\localization\en-us\subtitles\open_world\voicesets\vset_wakako_okada.json</OpenProjectFiles>
-  <OpenProjectFiles>base\localization\en-us\subtitles\open_world\fixers\wakako_okada_default.json</OpenProjectFiles>
 </CP77Mod>

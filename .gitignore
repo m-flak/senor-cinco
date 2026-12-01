@@ -1,0 +1,8 @@
+# WolvenKit output
+packed/
+install_log.xml
+layout.xml
+
+# Graph layouts: keep only ours
+GraphEditorStates/*
+!GraphEditorStates/mod/

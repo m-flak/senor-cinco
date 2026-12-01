@@ -83,14 +83,11 @@ public class Sr5StatusWindow extends ScriptableSystem {
     }
 
     let faction: Int32 = system.GetFact(n"sr5_faction");
-    let turf: Int32 = system.GetFact(n"sr5_turf_owned");
     let rank: Int32 = system.GetFact(n"sr5_rank");
 
     w.CollapsingHeader(n"stats", "Stats");
 
-    // No choose-a-gang flow: the faction is config-set (the
-    // System verifies it against SA once at startup). Just show
-    // whatever the System settled.
+    // Picked on the Mod Settings page; Loner until then.
     let factionText: String;
     if faction == EnumInt(FactionIdentifier.Loner) {
       factionText = "Gang: Loner";
@@ -100,11 +97,11 @@ public class Sr5StatusWindow extends ScriptableSystem {
     w.Text(n"faction", factionText);
 
     let rankText: String = "Rank: " + Sr5StatusWindow.RankName(rank);
-    let nextAt: Int32 = Sr5StatusWindow.NextRankThreshold(turf);
+    let nextAt: Int32 = Sr5StatusWindow.NextRankThreshold(rank);
     if nextAt == -1 {
       rankText += " — max rank";
     } else {
-      rankText += " — " + turf + "/" + nextAt + " to " + Sr5StatusWindow.RankName(nextAt);
+      rankText += " — " + rank + "/" + nextAt + " to " + Sr5StatusWindow.RankName(nextAt);
     }
     w.Text(n"rank", rankText);
     w.SectionEnd();
@@ -121,12 +118,14 @@ public class Sr5StatusWindow extends ScriptableSystem {
       let i: Int32;
 
       // (Re)size the toggles to the turf list; only hoods the player's
-      // gang owns start shown, the rest are opt-in via the combo.
+      // gang owns/have heavy inf. start shown, the rest are opt-in via the combo.
       if ArraySize(this.m_hoodShown) != count {
         ArrayResize(this.m_hoodShown, count);
         i = 0;
         while i < count {
-          this.m_hoodShown[i] = Equals(turfs[i].GetOwner(), factionId);
+          this.m_hoodShown[i] = 
+            Equals(turfs[i].GetOwner(), factionId) 
+              || turfs[i].GetScoreCard().GetScore(factionId) >= 50;
           i += 1;
         }
         this.RebuildHoodOptions(turfs);

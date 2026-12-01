@@ -19,6 +19,7 @@ public class Turf {
     private let m_name: String;
 
     private let m_owner: FactionIdentifier;
+    private let m_homeGang: FactionIdentifier;
     private let m_district: Int32;
     private let m_subdistrict: Int32;
     private let m_lastvisited: Int32;
@@ -49,6 +50,7 @@ public class Turf {
         } else {
             self.m_owner = MakeFactionIdentifier(map.Int("homeGang", 0));
         }
+        self.m_homeGang = MakeFactionIdentifier(map.Int("homeGang", 0));
         self.m_district = map.Int("districtId", 0);
         self.m_subdistrict = map.Int("subdistrictId", 0);
         self.m_lastvisited = map.Int("lastVisited", 0);
@@ -72,6 +74,7 @@ public class Turf {
         );
 
         root.PutInt("owner", EnumInt(turf.m_owner));
+        root.PutInt("homeGang", EnumInt(turf.m_homeGang));
         root.PutInt("districtId", turf.m_district);
         root.PutInt("subdistrictId", turf.m_subdistrict);
         root.PutInt("lastVisited", turf.m_lastvisited);
@@ -117,6 +120,10 @@ public class Turf {
 
     public final func SetOwner(faction: FactionIdentifier) {
         this.m_owner = faction;
+    }
+
+    public final func GetHomeGang() -> FactionIdentifier {
+        return this.m_homeGang;
     }
 
     public final func MarkVisited() {
@@ -210,6 +217,7 @@ public class TurfSystem extends ScriptableSystem {
     private persistent let m_saveUID: Int32;
 
     private let m_dayCallbackId: Uint32;
+    private let m_sessionCallbacks: Bool;
 
     // Turf the player is standing in (null = none / outside all turfs),
     // driven by the PreventionSystem district hook at the bottom.
@@ -232,9 +240,10 @@ public class TurfSystem extends ScriptableSystem {
         }
     }
 
+    // Session/Ready can fire before we know whether this save has a gang, so
+    // listen from the start; Sleep() stops it.
     public func OnAttach() {
-        GameInstance.GetCallbackSystem().RegisterCallback(n"Session/Ready", this, n"OnSessionReady");
-        GameInstance.GetCallbackSystem().RegisterCallback(n"Session/BeforeSave", this, n"OnBeforeSave");
+        this.RegisterSessionCallbacks();
     }
 
     public func OnDetach() {
@@ -242,11 +251,40 @@ public class TurfSystem extends ScriptableSystem {
             mission.StopListening();
         }
         this.UnregisterDayUpdateCallback();
+        this.UnregisterSessionCallbacks();
+    }
+
+    private final func RegisterSessionCallbacks() {
+        if !this.m_sessionCallbacks {
+            GameInstance.GetCallbackSystem().RegisterCallback(n"Session/Ready", this, n"OnSessionReady");
+            GameInstance.GetCallbackSystem().RegisterCallback(n"Session/BeforeSave", this, n"OnBeforeSave");
+            this.m_sessionCallbacks = true;
+        }
+    }
+
+    private final func UnregisterSessionCallbacks() {
+        if this.m_sessionCallbacks {
+            GameInstance.GetCallbackSystem().UnregisterCallback(n"Session/Ready", this, n"OnSessionReady");
+            GameInstance.GetCallbackSystem().UnregisterCallback(n"Session/BeforeSave", this, n"OnBeforeSave");
+            this.m_sessionCallbacks = false;
+        }
+    }
+
+    // No gang in this save: nothing is read or written. With no turfs loaded,
+    // kills and district changes do nothing either. Joining a gang calls
+    // Initialize() again, which wakes it.
+    private final func Sleep() {
+        this.UnregisterSessionCallbacks();
     }
 
     public func Initialize(gameInstance: GameInstance) {
+        if Equals(this.GetPlayerFaction(), FactionIdentifier.Loner) {
+            this.Sleep();
+            return;
+        }
+        this.RegisterSessionCallbacks();
         this.m_player = GetPlayer(gameInstance);
-       
+
         let store: ref<ModStorage> = 
             ModStorage.Open("sr5");
         let cfgRoot: ref<JsonMap> = 
@@ -301,12 +339,68 @@ public class TurfSystem extends ScriptableSystem {
         }
         let wasMine: Bool = this.IsPlayerTurf(turf);
         turf.SetOwner(faction);
+        this.UpdateRank(turf);
         if wasMine {
             for mission in turf.GetMissions() {
                 mission.OnTurfLost(turf);
             }
         }
         this.EvaluateMissions(turf);
+    }
+
+    // sr5_rank counts turfs captured for the first time since joining the gang;
+    // sr5_held_<subdistrict> remembers which. Its home turfs never count.
+    private final func UpdateRank(turf: wref<Turf>) {
+        if !this.IsPlayerTurf(turf) || Equals(turf.GetHomeGang(), this.GetPlayerFaction()) {
+            return;
+        }
+        let quests: ref<QuestsSystem> = GameInstance.GetQuestsSystem(this.GetGameInstance());
+        let heldFact: CName = this.HeldFact(turf);
+        if quests.GetFact(heldFact) == 0 {
+            quests.SetFact(heldFact, 1);
+            quests.SetFact(n"sr5_rank", quests.GetFact(n"sr5_rank") + 1);
+        }
+    }
+
+    private final func HeldFact(turf: wref<Turf>) -> CName {
+        return StringToName("sr5_held_" + IntToString(turf.GetSubdistrict()));
+    }
+
+    public final func HasActiveMission() -> Bool {
+        for mission in this.m_missions {
+            if mission.IsActive() {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The old gang keeps its turfs, scores and _done facts stay, rank starts
+    // over. sr5_switched is for the quest graph, which sets it back to 0.
+    public final func SwitchGang(faction: FactionIdentifier) {
+        let quests: ref<QuestsSystem> = GameInstance.GetQuestsSystem(this.GetGameInstance());
+        let lost: array<wref<Turf>>;
+        for turf in this.m_turfs {
+            if this.IsPlayerTurf(turf) {
+                ArrayPush(lost, turf);
+            }
+            quests.SetFact(this.HeldFact(turf), 0);
+        }
+        quests.SetFact(n"sr5_rank", 0);
+        quests.SetFact(n"sr5_faction", EnumInt(faction));
+
+        for lostTurf in lost {
+            for lostMission in lostTurf.GetMissions() {
+                lostMission.OnTurfLost(lostTurf);
+            }
+        }
+        for each in this.m_turfs {
+            for mission in each.GetMissions() {
+                mission.OnGangSwitched(each);
+            }
+            this.EvaluateMissions(each);
+        }
+        quests.SetFact(n"sr5_switched", 1);
     }
 
     // Call after a turf's score or owner changed. Only touches its missions.
