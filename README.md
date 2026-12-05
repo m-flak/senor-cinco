@@ -8,7 +8,7 @@
 | ArchiveXL | 1.28.6 | yes |
 | TweakXL | 1.12.0 | yes |
 | Codeware | 1.21.2 | yes |
-| Cyber Engine Tweaks | 1.38.1 | yes |
+| Cyber Engine Tweaks | 1.38.1 | yes (Street Allegiance dependency) |
 | Mod Settings | 0.2.28 | yes |
 | RedFunctions | | yes |
 | RedLogger | | yes |
