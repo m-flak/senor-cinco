@@ -35,6 +35,19 @@ public class Turf {
     // This turf's missions, owned by TurfSystem. Rebuilt by LinkMissions().
     private let m_missions: [wref<TurfMission>];
 
+    // Slot = TurfStateKind; null where none. Saved.
+    private let m_states: [ref<TurfState>];
+
+    // Derived at init/load from the config's "neighbors" pairs.
+    private let m_neighbors: [wref<Turf>];
+
+    // Fraction of a point of decay not yet applied. Saved; reset on visit
+    // and on gang switch.
+    private let m_decayCarry: Float;
+
+    // Config "contestWinsNeeded" for this turf; 0 = the global value.
+    private let m_winsNeeded: Int32;
+
     public static func Deserialize(map: ref<JsonMap>, opt name: String) -> ref<Turf> {
         if !IsDefined(map) {
             return null;
@@ -62,6 +75,19 @@ public class Turf {
         self.m_district = map.Int("districtId", 0);
         self.m_subdistrict = map.Int("subdistrictId", 0);
         self.m_lastvisited = map.Int("lastVisited", 0);
+        self.m_decayCarry = map.Float("decayCarry", 0.0);
+        self.m_winsNeeded = Max(0, map.Int("contestWinsNeeded", 0));
+
+        ArrayResize(self.m_states, EnumInt(TurfStateKind.Count));
+        let states: ref<JsonList> = map.List("states");
+        let i: Int32 = 0;
+        while IsDefined(states) && i < states.Size() {
+            let state: ref<TurfState> = TurfState.Load(states.MapAt(i));
+            if IsDefined(state) {
+                self.m_states[EnumInt(state.GetKind())] = state;
+            }
+            i += 1;
+        }
 
         return self;
     }
@@ -86,6 +112,18 @@ public class Turf {
         root.PutInt("districtId", turf.m_district);
         root.PutInt("subdistrictId", turf.m_subdistrict);
         root.PutInt("lastVisited", turf.m_lastvisited);
+        root.PutFloat("decayCarry", turf.m_decayCarry);
+        if turf.m_winsNeeded > 0 {
+            root.PutInt("contestWinsNeeded", turf.m_winsNeeded);
+        }
+
+        let states: ref<JsonList> = JsonList.Make();
+        for state in turf.m_states {
+            if IsDefined(state) {
+                states.Push(state.Save());
+            }
+        }
+        root.Put("states", states);
 
         return root;
     }
@@ -160,6 +198,98 @@ public class Turf {
 
     public final func MarkVisited() {
         this.m_lastvisited = Turf.Now();
+        this.m_decayCarry = 0.0;
+    }
+
+    public final func GetWinsNeeded() -> Int32 {
+        return this.m_winsNeeded;
+    }
+
+    // ---- Decay ----
+
+    // Adds `amount` to the carried fraction and returns the whole points
+    // now due; the fraction stays for later days.
+    public final func TakeDecay(amount: Float) -> Int32 {
+        this.m_decayCarry += amount;
+        let whole: Int32 = FloorF(this.m_decayCarry);
+        this.m_decayCarry -= Cast<Float>(whole);
+        return whole;
+    }
+
+    public final func ResetDecayCarry() {
+        this.m_decayCarry = 0.0;
+    }
+
+    // ---- States ----
+
+    public final func GetState(kind: TurfStateKind) -> wref<TurfState> {
+        return this.m_states[EnumInt(kind)];
+    }
+
+    public final func GetContest() -> wref<ContestState> {
+        return this.m_states[EnumInt(TurfStateKind.Contest)] as ContestState;
+    }
+
+    // Puts the state in its kind's slot and starts its pending phase.
+    public final func StartState(state: ref<TurfState>, sys: wref<TurfSystem>) {
+        this.m_states[EnumInt(state.GetKind())] = state;
+        state.Begin(this, sys);
+    }
+
+    // One game day for every state here; drops the ones that ended.
+    public final func AdvanceStates(sys: wref<TurfSystem>) {
+        let k: Int32 = 0;
+        while k < ArraySize(this.m_states) {
+            let state: ref<TurfState> = this.m_states[k];
+            if IsDefined(state) {
+                state.Advance(this, sys);
+                if state.IsEnded() {
+                    this.m_states[k] = null;
+                }
+            }
+            k += 1;
+        }
+    }
+
+    public final func BlocksContest() -> Bool {
+        for state in this.m_states {
+            if IsDefined(state) && state.BlocksContest() {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // For the log: one line with everything the sim knows about this turf.
+    public final func Snapshot() -> String {
+        let line: String = this.m_name + " | owner " + DescribeFactionIdentifier(EnumInt(this.m_owner))
+            + " | challenger " + DescribeFactionIdentifier(EnumInt(this.m_challenger))
+            + " | " + (IsDefined(this.m_scorecard) ? this.m_scorecard.Describe() : "no scorecard");
+        for state in this.m_states {
+            if IsDefined(state) {
+                line += " | " + TurfState.KindKey(state.GetKind()) + " " + TurfState.PhaseKey(state.GetPhase());
+            }
+        }
+        if this.m_decayCarry > 0.0 {
+            line += " | carry " + FloatToStringPrec(this.m_decayCarry, 2);
+        }
+        return line;
+    }
+
+    // ---- Neighbours ----
+
+    public final func GetNeighbors() -> [wref<Turf>] {
+        return this.m_neighbors;
+    }
+
+    public final func ClearNeighbors() {
+        ArrayClear(this.m_neighbors);
+    }
+
+    public final func AddNeighbor(turf: wref<Turf>) {
+        if !ArrayContains(this.m_neighbors, turf) {
+            ArrayPush(this.m_neighbors, turf);
+        }
     }
 
     public final func NotVisitedFor(days: Int32) -> Bool {
@@ -169,6 +299,12 @@ public class Turf {
     private static func Now() -> Int32 {
         return GameTime.GetSeconds(GameInstance.GetTimeSystem(GetGameInstance()).GetGameTime());
     }
+}
+
+// Simulation trace: everything the turf sim decides, at DEBUG, so a playtest
+// log can say why something happened. Problems go to ERROR instead.
+public func Sr5Trace(line: String) {
+    RedLog.AppendLevel("sr5", "DEBUG", line);
 }
 
 public class IPayload {
@@ -201,36 +337,64 @@ public class TurfPayload extends IPayload {
     }
 }
 
-// Hands the turf to its strongest rival, resets our score to a random value
-// in [floor, 50], and shows a relic-malfunction style "<TURF> LOST" warning.
-public class TurfLossEvent extends TurfActEvent {
-    protected func Precondition(opt payload: ref<IPayload>) -> Bool {
-        let p: ref<TurfPayload> = payload as TurfPayload;
-        return IsDefined(p) && IsDefined(p.turf) && IsDefined(p.turf.GetScoreCard())
-            && Equals(p.turf.GetOwner(), p.faction)
-            && NotEquals(p.turf.GetScoreCard().GetTopRival(p.faction), FactionIdentifier.Loner);
+// The player's turf lost a contest to `rival`.
+public class TurfLossPayload extends TurfPayload {
+    public let rival: FactionIdentifier;
+    // points the rival takes from the player's gang
+    public let points: Int32;
+
+    public static func Create(turf: wref<Turf>, faction: FactionIdentifier, rival: FactionIdentifier, points: Int32) -> ref<TurfLossPayload> {
+        let self: ref<TurfLossPayload> = new TurfLossPayload();
+        self.turf = turf;
+        self.faction = faction;
+        self.rival = rival;
+        self.points = points;
+        return self;
+    }
+}
+
+// Relic-malfunction style warnings for the player's own turf.
+public abstract class TurfAlerts {
+    // "little_china" -> "LITTLE CHINA"
+    public static func TurfTitle(turf: wref<Turf>) -> String {
+        return IsDefined(turf) ? StrUpper(StrReplaceAll(turf.GetName(), "_", " ")) : "";
     }
 
-    protected func ExecuteInternal(opt payload: ref<IPayload>) {
-        let p: ref<TurfPayload> = payload as TurfPayload;
-        let card: wref<FactionScoreCard> = p.turf.GetScoreCard();
-        let rival: FactionIdentifier = card.GetTopRival(p.faction);
-        // upper bound is exclusive; a floor above 50 collapses to exactly 50
-        card.SetScore(p.faction, RandRange(Min(p.turf.GetVariables().floor, 50), 51));
-        // after the score reset, so missions don't react to the old score
-        let turfsys: ref<TurfSystem> = TurfSystem.GetInstance(GetGameInstance());
-        if IsDefined(turfsys) {
-            turfsys.SetTurfOwner(p.turf, rival);
-        }
-
+    public static func Warn(text: String) {
         let msg: SimpleScreenMessage;
         msg.isShown = true;
         msg.duration = 5.0;
-        msg.message = StrUpper(StrReplaceAll(p.turf.GetName(), "_", " ")) + " LOST";
+        msg.message = text;
         msg.type = SimpleMessageType.Relic;
         GameInstance.GetBlackboardSystem(GetGameInstance())
             .Get(GetAllBlackboardDefs().UI_Notifications)
             .SetVariant(GetAllBlackboardDefs().UI_Notifications.WarningMessage, ToVariant(msg), true);
+    }
+}
+
+// Hands the turf to the contest's challenger, which takes `points` from the
+// player's gang (not below the turf's floor) with a targeted Transfer, and
+// shows a "<TURF> LOST" warning.
+public class TurfLossEvent extends TurfActEvent {
+    protected func Precondition(opt payload: ref<IPayload>) -> Bool {
+        let p: ref<TurfLossPayload> = payload as TurfLossPayload;
+        return IsDefined(p) && IsDefined(p.turf) && IsDefined(p.turf.GetScoreCard())
+            && Equals(p.turf.GetOwner(), p.faction)
+            && NotEquals(p.rival, FactionIdentifier.Loner);
+    }
+
+    protected func ExecuteInternal(opt payload: ref<IPayload>) {
+        let p: ref<TurfLossPayload> = payload as TurfLossPayload;
+        let moved: Int32 = p.turf.GetScoreCard().Transfer(p.faction, p.rival, p.points, p.turf.GetVariables().floor);
+        Sr5Trace("Turf lost " + p.turf.GetName() + " to " + DescribeFactionIdentifier(EnumInt(p.rival))
+            + ": paid " + IntToString(moved) + " of " + IntToString(p.points)
+            + " -> " + p.turf.GetScoreCard().Describe());
+        // after the transfer, so missions don't react to the old score
+        let turfsys: ref<TurfSystem> = TurfSystem.GetInstance(GetGameInstance());
+        if IsDefined(turfsys) {
+            turfsys.SetTurfOwner(p.turf, p.rival);
+        }
+        TurfAlerts.Warn(TurfAlerts.TurfTitle(p.turf) + " LOST");
     }
 }
 
@@ -257,10 +421,10 @@ public class TurfSystem extends ScriptableSystem {
     // Pending dwell timer for m_currentTurf; cancelled on every turf change.
     private let m_visitDelayId: DelayID;
     private let m_visitPending: Bool;
-    private let m_dayDecayRate: Int32;
-
-    // A gang within this many points of the owner (or above) contests it.
-    private let m_contestMargin: Int32;
+    // World-tick tunables; defaults until Initialize() reads the config.
+    private let m_cfg: ref<TurfSimConfig>;
+    // Config "neighbors": pairs of turf names, each pair written once.
+    private let m_neighborPairs: ref<JsonList>;
 
     // Bumped on every change a UI could show. UIs compare it with the value
     // they last drew and skip the redraw when equal.
@@ -290,6 +454,9 @@ public class TurfSystem extends ScriptableSystem {
     // Session/Ready can fire before we know whether this save has a gang, so
     // listen from the start; Sleep() stops it.
     public func OnAttach() {
+        if !IsDefined(this.m_cfg) {
+            this.m_cfg = TurfSimConfig.FromJson(null);
+        }
         this.ResetKillBatch();
         this.RegisterSessionCallbacks();
     }
@@ -357,9 +524,10 @@ public class TurfSystem extends ScriptableSystem {
         let cfgRoot: ref<JsonMap> = 
             store.ReadJson("turf_config.json").AsMap();
     
-        this.m_dayDecayRate = cfgRoot.Int("decayRatePerDay", 1);
+        this.m_cfg = TurfSimConfig.FromJson(cfgRoot);
         this.m_killGangerPoints = cfgRoot.Int("killGangerPoints", 2);
-        this.m_contestMargin = cfgRoot.Int("contestMargin", 10);
+        this.m_neighborPairs = cfgRoot.List("neighbors");
+        this.TraceConfig();
 
         // Build initial turf state
         if !this.IsStarted() {
@@ -370,9 +538,11 @@ public class TurfSystem extends ScriptableSystem {
             }
             this.RebuildIndex();
         }
-        // Also covers turfs OnSessionReady loaded before the margin was read.
+        // Also covers turfs OnSessionReady loaded before the config was read.
+        this.BuildNeighbors();
         this.RecomputeAllChallengers();
         this.Bump();
+        this.TraceSnapshot("after Initialize");
 
         this.LoadMissions(cfgRoot.Map("turfs"));
 
@@ -417,6 +587,45 @@ public class TurfSystem extends ScriptableSystem {
         return this.m_version;
     }
 
+    public final func GetSimConfig() -> ref<TurfSimConfig> {
+        return this.m_cfg;
+    }
+
+    // Game day number; turf state phases are timed in these.
+    public final func Today() -> Int32 {
+        return GameTime.Days(GameInstance.GetTimeSystem(this.GetGameInstance()).GetGameTime());
+    }
+
+    // After a score or owner change inside the daily tick or a state:
+    // the cached challenger and the vanilla gang list, nothing else.
+    public final func RecomputeTurf(turf: wref<Turf>) {
+        if IsDefined(turf) && turf.RecomputeChallenger(this.m_cfg.contestMargin) {
+            this.SyncVanillaGangs(turf);
+        }
+    }
+
+    // A Flashpoint was won. During an active contest with the player's gang
+    // as challenger it counts as flashpointWins days (by default enough to
+    // win); otherwise the turf changes hands at once.
+    public final func OnFlashpointWon(turf: wref<Turf>) {
+        if !IsDefined(turf) {
+            return;
+        }
+        let player: FactionIdentifier = this.GetPlayerFaction();
+        let contest: wref<ContestState> = turf.GetContest();
+        if IsDefined(contest) && contest.IsPhase(TurfStatePhase.Active)
+            && Equals(contest.GetChallenger(), player) {
+            Sr5Trace("Flashpoint won in " + turf.GetName() + ": counts toward the active contest");
+            if !contest.AddFlashpointWin(turf, this) {
+                this.RefreshTurf(turf);
+                this.Bump();
+            }
+            return;
+        }
+        Sr5Trace("Flashpoint won in " + turf.GetName() + ": no active contest, turf changes hands");
+        this.SetTurfOwner(turf, player);
+    }
+
     private final func Bump() {
         this.m_version += 1;
     }
@@ -428,7 +637,7 @@ public class TurfSystem extends ScriptableSystem {
             return;
         }
         // the vanilla list shows owner + challenger: rewrite only on a change
-        if turf.RecomputeChallenger(this.m_contestMargin) {
+        if turf.RecomputeChallenger(this.m_cfg.contestMargin) {
             this.SyncVanillaGangs(turf);
         }
         this.EvaluateMissions(turf);
@@ -438,7 +647,7 @@ public class TurfSystem extends ScriptableSystem {
     // list, since runtime TweakDB edits aren't saved.
     private final func RecomputeAllChallengers() {
         for turf in this.m_turfs {
-            turf.RecomputeChallenger(this.m_contestMargin);
+            turf.RecomputeChallenger(this.m_cfg.contestMargin);
             this.SyncVanillaGangs(turf);
         }
     }
@@ -461,9 +670,11 @@ public class TurfSystem extends ScriptableSystem {
             return;
         }
         let wasMine: Bool = this.IsPlayerTurf(turf);
+        Sr5Trace("Owner " + turf.GetName() + ": " + DescribeFactionIdentifier(EnumInt(turf.GetOwner()))
+            + " -> " + DescribeFactionIdentifier(EnumInt(faction)));
         turf.SetOwner(faction);
         // the challenger is relative to the owner; missions below read it
-        turf.RecomputeChallenger(this.m_contestMargin);
+        turf.RecomputeChallenger(this.m_cfg.contestMargin);
         this.SyncVanillaGangs(turf);
         this.UpdateRank(turf);
         if wasMine {
@@ -513,6 +724,7 @@ public class TurfSystem extends ScriptableSystem {
                 ArrayPush(lost, turf);
             }
             quests.SetFact(this.HeldFact(turf), 0);
+            turf.ResetDecayCarry();
         }
         quests.SetFact(n"sr5_rank", 0);
         quests.SetFact(n"sr5_faction", EnumInt(faction));
@@ -560,6 +772,8 @@ public class TurfSystem extends ScriptableSystem {
             opponent = against.Resolve(turf, this);
         }
 
+        Sr5Trace("Mission score " + turf.GetName() + ": " + IntToString(delta)
+            + (NotEquals(opponent, FactionIdentifier.Loner) ? " against " + DescribeFactionIdentifier(EnumInt(opponent)) : " (rebalance)"));
         if NotEquals(opponent, FactionIdentifier.Loner) && NotEquals(opponent, player) {
             if delta > 0 {
                 // nothing to take from them: fall back to the rebalance so
@@ -575,6 +789,7 @@ public class TurfSystem extends ScriptableSystem {
         }
         this.RefreshTurf(turf);
         this.Bump();
+        Sr5Trace("  -> " + turf.Snapshot());
     }
 
     // Safe to call any time: does nothing until SR5 is started and both the
@@ -750,12 +965,14 @@ public class TurfSystem extends ScriptableSystem {
             let kills: Int32 = this.m_pendingKills[i];
             if kills > 0 {
                 card.AdjustScore(MakeFactionIdentifier(i), -kills * this.m_killGangerPoints, vars.floor);
+                Sr5Trace("Kills " + turf.GetName() + ": " + DescribeFactionIdentifier(i) + " x" + IntToString(kills));
                 this.m_pendingKills[i] = 0;
             }
             i += 1;
         }
         this.RefreshTurf(turf);
         this.Bump();
+        Sr5Trace("  -> " + turf.Snapshot());
     }
 
     private final func ClearPendingKills() {
@@ -807,6 +1024,45 @@ public class TurfSystem extends ScriptableSystem {
         }
     }
 
+    // Fills each turf's neighbours from the config pairs, both directions.
+    // Init and load only: O(pairs x turfs).
+    private final func BuildNeighbors() {
+        for turf in this.m_turfs {
+            turf.ClearNeighbors();
+        }
+        let i: Int32 = 0;
+        while IsDefined(this.m_neighborPairs) && i < this.m_neighborPairs.Size() {
+            let pair: ref<JsonList> = this.m_neighborPairs.ListAt(i);
+            let a: wref<Turf> = IsDefined(pair) ? this.GetTurfByName(pair.TextAt(0, "")) : null;
+            let b: wref<Turf> = IsDefined(pair) ? this.GetTurfByName(pair.TextAt(1, "")) : null;
+            if IsDefined(a) && IsDefined(b) && a != b {
+                a.AddNeighbor(b);
+                b.AddNeighbor(a);
+            } else {
+                RedLog.AppendLevel("sr5", "ERROR", "Bad neighbors entry " + IntToString(i)
+                    + " in turf_config.json: need two different turf names");
+            }
+            i += 1;
+        }
+        for turf in this.m_turfs {
+            let names: String = "";
+            for n in turf.GetNeighbors() {
+                names += (StrLen(names) > 0 ? ", " : "") + n.GetName();
+            }
+            Sr5Trace("Neighbors " + turf.GetName() + ": " + (StrLen(names) > 0 ? names : "none"));
+        }
+    }
+
+    // Linear; init and load only.
+    private final func GetTurfByName(name: String) -> wref<Turf> {
+        for turf in this.m_turfs {
+            if Equals(turf.GetName(), name) {
+                return turf;
+            }
+        }
+        return null;
+    }
+
     // Same fact SenorCincoCore sets once SR5 is readied.
     private final func IsStarted() -> Bool {
         return GameInstance.GetQuestsSystem(this.GetGameInstance()).GetFact(n"sr5_started") != 0;
@@ -833,19 +1089,13 @@ public class TurfSystem extends ScriptableSystem {
         }
     }
 
-    // 0.95 at the floor, falling exponentially to ~0.001 at score 100
-    // (when chaosCoeff is 1). Lower chaos makes the curve hug the floor.
-    private final func LossChance(score: Int32, vars: TurfAlgoVars) -> Float {
+    // Chance a contest day on the player's turf goes to the challenger:
+    // lossChanceCap at the floor, falling exponentially to ~0.1% of it at
+    // score 100 (when chaosCoeff is 1). Lower chaos hugs the floor.
+    public final func LossChance(score: Int32, vars: TurfAlgoVars) -> Float {
         let span: Float = Cast<Float>(Max(100 - vars.floor, 1));
         let d: Float = ClampF(Cast<Float>(score - vars.floor) / span, 0.0, 1.0);
-        return 0.95 * ExpF(-6.856 * d / MaxF(vars.chaosCoefficient, 0.05));
-    }
-
-    private final func RollTurfLoss(turf: ref<Turf>, score: Int32, faction: FactionIdentifier) {
-        if RandF() < this.LossChance(score, turf.GetVariables()) {
-            let loss: ref<TurfActEvent> = new TurfLossEvent();
-            loss.Execute(TurfPayload.Create(turf, faction));
-        }
+        return this.m_cfg.lossChanceCap * ExpF(-6.856 * d / MaxF(vars.chaosCoefficient, 0.05));
     }
 
     private final func RollDailyEvent(turf: ref<Turf>, faction: FactionIdentifier) {
@@ -863,36 +1113,164 @@ public class TurfSystem extends ScriptableSystem {
         }
     }
 
-    // Handle Decay Rate and Event Rolls
+    // The world tick, once per game day. Loops all turfs (16), which is the
+    // one place that may; everything here is O(turfs x gangs) or less.
+    //   1. decay of the player's gang on neglected turfs
+    //   2. turf states advance (pending -> active -> recovering -> gone)
+    //   3. expansions, withdrawals and contests open (pending)
+    //   4. contest rolls
     public final func OnDayPassed(evt: ref<DayPassedEvent>) -> Void {
-        let faction: FactionIdentifier = this.GetPlayerFaction();
+        if ArraySize(this.m_turfs) == 0 {
+            return;
+        }
+        Sr5Trace("===== Day " + IntToString(this.Today()) + " =====");
+        // kills from before midnight count before the day's rules run
+        this.FlushKills();
+        let player: FactionIdentifier = this.GetPlayerFaction();
 
         for turf in this.m_turfs {
-            // Decay
-            if turf.NotVisitedFor(1) {
-                let vars: TurfAlgoVars = turf.GetVariables();
-                let card: wref<FactionScoreCard> = turf.GetScoreCard();
-                let decay: Int32 = 
-                    CeilF(Cast<Float>(this.m_dayDecayRate) * vars.decayCoefficient);
-                let loss: Int32 = vars.isCoreTurf ? Cast<Int32>(0.1 * Cast<Float>(decay)) : decay;
-                let decayed: Int32 = card.AdjustScore(faction, -loss, vars.floor);
-                RedLog.AppendLevel("sr5", "DEBUG", "Daily Decay - "
-                    + turf.GetName() + " - "
-                    + IntToString(decayed));
+            this.DecayTurf(turf, player);
+        }
+        for turf in this.m_turfs {
+            turf.AdvanceStates(this);
+        }
+        for turf in this.m_turfs {
+            this.TryOpenExpansion(turf, player);
+            this.TryOpenWithdrawal(turf, player);
+        }
+        for turf in this.m_turfs {
+            this.TryOpenContest(turf);
+        }
+        for turf in this.m_turfs {
+            let contest: wref<ContestState> = turf.GetContest();
+            if IsDefined(contest) {
+                contest.RollDay(turf, this);
             }
+        }
 
-            // Event Roolls
-            if Equals(turf.GetOwner(), faction) {
-                this.RollTurfLoss(turf, turf.GetScoreCard().GetScore(faction), faction);
-                // a turf lost just now gets no further event today
-                if Equals(turf.GetOwner(), faction) {
-                    this.RollDailyEvent(turf, faction);
-                }
+        for turf in this.m_turfs {
+            if this.IsPlayerTurf(turf) {
+                this.RollDailyEvent(turf, player);
             }
-
+            // missions see the day's final state
             this.RefreshTurf(turf);
         }
         this.Bump();
+        this.TraceSnapshot("end of day " + IntToString(this.Today()));
+    }
+
+    // Every turf on one line each; a broken scorecard invariant also goes
+    // to ERROR. Daily, init and load only.
+    private final func TraceSnapshot(reason: String) {
+        Sr5Trace("--- Turfs " + reason + " ---");
+        for turf in this.m_turfs {
+            let line: String = turf.Snapshot();
+            Sr5Trace(line);
+            if StrContains(line, "!!") {
+                RedLog.AppendLevel("sr5", "ERROR", "Scorecard invariant broken: " + line);
+            }
+        }
+    }
+
+    // What was actually parsed, to catch a key that silently fell back.
+    private final func TraceConfig() {
+        let c: ref<TurfSimConfig> = this.m_cfg;
+        Sr5Trace("Config: decay " + FloatToStringPrec(c.decayRatePerDay, 2) + "/day, grace "
+            + IntToString(c.graceDays) + "d, loss cap " + FloatToStringPrec(c.lossChanceCap, 2)
+            + ", margin " + IntToString(c.contestMargin) + ", wins needed " + IntToString(c.contestWinsNeeded)
+            + ", flashpoint wins " + IntToString(c.flashpointWins) + ", bonus " + IntToString(c.winBonusMin)
+            + "-" + IntToString(c.winBonusMax) + ", expand at " + IntToString(c.expandAt) + " (chaos "
+            + FloatToStringPrec(c.expansionChaos, 3) + "), entry " + IntToString(c.entryMin) + "-"
+            + IntToString(c.entryMax) + ", max gangs " + IntToString(c.maxGangs) + ", withdraw below "
+            + IntToString(c.withdrawBelow) + ", kill points " + IntToString(this.m_killGangerPoints));
+        let k: Int32 = 0;
+        while k < EnumInt(TurfStateKind.Count) {
+            let kind: TurfStateKind = IntEnum<TurfStateKind>(k);
+            let len: ref<TurfPhaseLengths> = c.Phases(kind);
+            Sr5Trace("Config phases " + TurfState.KindKey(kind) + ": pending " + IntToString(len.pending)
+                + "d, recovering " + IntToString(len.recovering) + "d");
+            k += 1;
+        }
+        Sr5Trace("Config neighbors: " + IntToString(IsDefined(this.m_neighborPairs) ? this.m_neighborPairs.Size() : 0) + " pairs");
+    }
+
+    // Only where the player's gang is on the scorecard, after the grace
+    // period. Fractions carry over, so slow decay still adds up.
+    private final func DecayTurf(turf: wref<Turf>, player: FactionIdentifier) {
+        let card: wref<FactionScoreCard> = turf.GetScoreCard();
+        if !IsDefined(card) || !card.Has(player) || !turf.NotVisitedFor(this.m_cfg.graceDays) {
+            return;
+        }
+        let vars: TurfAlgoVars = turf.GetVariables();
+        let whole: Int32 = turf.TakeDecay(this.m_cfg.decayRatePerDay * vars.decayCoefficient);
+        if whole > 0 {
+            let after: Int32 = card.AdjustScore(player, -whole, vars.floor);
+            this.RecomputeTurf(turf);
+            Sr5Trace("Decay " + turf.GetName() + ": -"
+                + IntToString(whole) + " -> " + IntToString(after));
+        }
+    }
+
+    // An NPC owner at expandAt or more (or, below that, by a chance scaled
+    // by this turf's chaosCoeff) moves into one random neighbour it isn't in
+    // yet, if that neighbour has room and no expansion underway.
+    private final func TryOpenExpansion(turf: wref<Turf>, player: FactionIdentifier) {
+        let owner: FactionIdentifier = turf.GetOwner();
+        let card: wref<FactionScoreCard> = turf.GetScoreCard();
+        if !IsDefined(card) || Equals(owner, FactionIdentifier.Loner) || Equals(owner, player) {
+            return;
+        }
+        let byRule: Bool = card.GetScore(owner) >= this.m_cfg.expandAt;
+        if !byRule && RandF() >= this.m_cfg.expansionChaos * turf.GetVariables().chaosCoefficient {
+            return;
+        }
+        let candidates: array<wref<Turf>>;
+        for n in turf.GetNeighbors() {
+            let ncard: wref<FactionScoreCard> = n.GetScoreCard();
+            if IsDefined(ncard) && !IsDefined(n.GetState(TurfStateKind.Expansion))
+                && !ncard.Has(owner) && ncard.CountActive() < this.m_cfg.maxGangs {
+                ArrayPush(candidates, n);
+            }
+        }
+        let reason: String = byRule ? "at " + IntToString(card.GetScore(owner)) : "by chance";
+        if ArraySize(candidates) > 0 {
+            let target: wref<Turf> = candidates[RandRange(0, ArraySize(candidates))];
+            Sr5Trace("Expansion " + DescribeFactionIdentifier(EnumInt(owner)) + " from " + turf.GetName()
+                + " (" + reason + "): " + IntToString(ArraySize(candidates)) + " of "
+                + IntToString(ArraySize(turf.GetNeighbors())) + " neighbours open, picked " + target.GetName());
+            target.StartState(ExpansionState.Create(owner, turf.GetName()), this);
+        } else {
+            Sr5Trace("Expansion " + DescribeFactionIdentifier(EnumInt(owner)) + " from " + turf.GetName()
+                + " (" + reason + "): no neighbour open of " + IntToString(ArraySize(turf.GetNeighbors())));
+        }
+    }
+
+    // One withdrawal at a time per turf: the first NPC gang below
+    // withdrawBelow that doesn't own the turf.
+    private final func TryOpenWithdrawal(turf: wref<Turf>, player: FactionIdentifier) {
+        let card: wref<FactionScoreCard> = turf.GetScoreCard();
+        if !IsDefined(card) || IsDefined(turf.GetState(TurfStateKind.Withdrawal)) {
+            return;
+        }
+        let i: Int32 = 1;
+        while i <= EnumInt(FactionIdentifier.Aldecaldos) {
+            let gang: FactionIdentifier = MakeFactionIdentifier(i);
+            if NotEquals(gang, FactionIdentifier.Loner) && NotEquals(gang, player)
+                && NotEquals(gang, turf.GetOwner()) && card.Has(gang)
+                && card.GetScore(gang) < this.m_cfg.withdrawBelow {
+                turf.StartState(WithdrawalState.Create(gang), this);
+                return;
+            }
+            i += 1;
+        }
+    }
+
+    // A contested turf with no contest (a recovering one still holds the
+    // slot, which is what keeps a new one from opening right away).
+    private final func TryOpenContest(turf: wref<Turf>) {
+        if this.IsContested(turf) && !IsDefined(turf.GetState(TurfStateKind.Contest)) && !turf.BlocksContest() {
+            turf.StartState(ContestState.Create(turf.GetOwner(), turf.GetChallenger()), this);
+        }
     }
 
     protected cb func OnSessionReady(event: ref<GameSessionEvent>) {
@@ -917,13 +1295,15 @@ public class TurfSystem extends ScriptableSystem {
             ArrayPush(this.m_turfs, Turf.Deserialize(turfs.Map(turf), turf));
         }
         this.RebuildIndex();
+        this.BuildNeighbors();
         // Before SyncMissions: missions read the challenger. If Initialize()
-        // hasn't read the margin yet, it recomputes these again.
+        // hasn't read the config yet, it recomputes these again.
         this.RecomputeAllChallengers();
         // Turf objects were just replaced; re-resolve where the player is.
         this.SyncCurrentTurf();
         this.SyncMissions();
         this.Bump();
+        this.TraceSnapshot("after load");
 
         let service: ref<SenorCincoUIDService> = SenorCincoUIDService.GetInstance();
         if IsDefined(service) {

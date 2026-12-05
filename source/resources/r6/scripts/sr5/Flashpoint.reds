@@ -36,7 +36,9 @@ public class Flashpoint extends TurfMission {
         }
     }
 
+    // Counts toward the turf's contest, if one is active; decisive unless
+    // flashpointWins is set below the turf's contestWinsNeeded.
     protected func OnWon(turf: wref<Turf>) -> Void {
-        this.GetSystem().SetTurfOwner(turf, this.GetSystem().GetPlayerFaction());
+        this.GetSystem().OnFlashpointWon(turf);
     }
 }

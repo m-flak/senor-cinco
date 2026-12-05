@@ -378,6 +378,146 @@ public class FactionScoreCard {
         return moved;
     }
 
+    // For the log: "Maelstrom 34, Tyger Claws 33, Scavengers 33", in slot
+    // order. Also reports a broken invariant (total not 100, a score out of
+    // range) as " !! <problem>", so a log search for "!!" finds them.
+    public func Describe() -> String {
+        let text: String = "";
+        let total: Int32 = 0;
+        let count: Int32 = 0;
+        let bad: String = "";
+        let i: Int32 = 0;
+        RWLock.AcquireShared(this.m_lock);
+        while i < ArraySize(this.m_scores) {
+            if this.m_factions[i] == 1 {
+                let s: Int32 = this.m_scores[i];
+                if count > 0 {
+                    text += ", ";
+                }
+                text += DescribeFactionIdentifier(i) + " " + IntToString(s);
+                total += s;
+                count += 1;
+                if s < 0 || s > 100 {
+                    bad += " !! score out of range";
+                }
+                if i == 0 {
+                    bad += " !! Loner slot active";
+                }
+            }
+            i += 1;
+        }
+        RWLock.ReleaseShared(this.m_lock);
+        if count > 0 && total != 100 {
+            bad += " !! total " + IntToString(total);
+        }
+        return (count == 0 ? "(empty)" : text) + bad;
+    }
+
+    // On the scorecard (has been scored here and not removed).
+    public func Has(faction: FactionIdentifier) -> Bool {
+        let i: Int32 = EnumInt(faction);
+        RWLock.AcquireShared(this.m_lock);
+        let has: Bool = i > 0 && i < ArraySize(this.m_factions) && this.m_factions[i] == 1;
+        RWLock.ReleaseShared(this.m_lock);
+        return has;
+    }
+
+    public func CountActive() -> Int32 {
+        let n: Int32 = 0;
+        let i: Int32 = 1;
+        RWLock.AcquireShared(this.m_lock);
+        while i < ArraySize(this.m_factions) {
+            if this.m_factions[i] == 1 {
+                n += 1;
+            }
+            i += 1;
+        }
+        RWLock.ReleaseShared(this.m_lock);
+        return n;
+    }
+
+    // Like SetScore, but `exempt` keeps its score: the points come from (or
+    // go to) the other active factions only, proportionally. Falls back to
+    // the plain rebalance when no other faction is there to take them.
+    public func SetScoreExcept(faction: FactionIdentifier, score: Int32, exempt: FactionIdentifier) {
+        let i: Int32 = EnumInt(faction);
+        let e: Int32 = EnumInt(exempt);
+
+        RWLock.Acquire(this.m_lock);
+        this.m_factions[i] = 1;
+        let eScore: Int32 = (e != i && e > 0 && e < ArraySize(this.m_factions) && this.m_factions[e] == 1)
+            ? this.m_scores[e] : 0;
+        let clamped: Int32 = Max(0, Min(score, 100 - eScore));
+        this.m_scores[i] = clamped;
+        if !this.DistributeLocked(100 - clamped - eScore, i, e) {
+            this.RebalanceLocked(i, clamped);
+        }
+        RWLock.Release(this.m_lock);
+    }
+
+    // Takes the faction off the scorecard; its points go to the other active
+    // factions except `exempt`, proportionally (to `exempt` only if it is
+    // the last one left).
+    public func RemoveFaction(faction: FactionIdentifier, opt exempt: FactionIdentifier) {
+        let i: Int32 = EnumInt(faction);
+        let e: Int32 = EnumInt(exempt);
+
+        RWLock.Acquire(this.m_lock);
+        if i > 0 && i < ArraySize(this.m_factions) && this.m_factions[i] == 1 {
+            this.m_factions[i] = 0;
+            this.m_scores[i] = 0;
+            let eActive: Bool = e > 0 && e < ArraySize(this.m_factions) && this.m_factions[e] == 1;
+            let eScore: Int32 = eActive ? this.m_scores[e] : 0;
+            if !this.DistributeLocked(100 - eScore, e, -1) && eActive {
+                this.m_scores[e] = 100;
+            }
+        }
+        RWLock.Release(this.m_lock);
+    }
+
+    // Sets the active factions other than skipA and skipB to sum to `total`,
+    // keeping their proportions (an even split if they are all at 0).
+    // False if there is no such faction. Caller must hold m_lock exclusively.
+    private func DistributeLocked(total: Int32, skipA: Int32, skipB: Int32) -> Bool {
+        let size: Int32 = ArraySize(this.m_scores);
+        let count: Int32 = 0;
+        let sum: Int32 = 0;
+        let j: Int32 = 0;
+        while j < size {
+            if j != skipA && j != skipB && this.m_factions[j] == 1 {
+                count += 1;
+                sum += this.m_scores[j];
+            }
+            j += 1;
+        }
+        if count == 0 {
+            return false;
+        }
+
+        let assigned: Int32 = 0;
+        j = 0;
+        while j < size {
+            if j != skipA && j != skipB && this.m_factions[j] == 1 {
+                let share: Int32 = sum > 0 ? (total * this.m_scores[j]) / sum : total / count;
+                this.m_scores[j] = share;
+                assigned += share;
+            }
+            j += 1;
+        }
+
+        // floor division loses < 1 point per faction, so one pass covers it
+        let leftover: Int32 = total - assigned;
+        j = 0;
+        while j < size && leftover > 0 {
+            if j != skipA && j != skipB && this.m_factions[j] == 1 {
+                this.m_scores[j] += 1;
+                leftover -= 1;
+            }
+            j += 1;
+        }
+        return true;
+    }
+
     // Caller must hold m_lock exclusively.
     private func SetScoreLocked(i: Int32, score: Int32) {
         if this.m_factions[i] == 0 {

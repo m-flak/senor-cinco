@@ -1,6 +1,70 @@
 {
-    "decayRatePerDay": 5,
+    "decayRatePerDay": 2.0,
+    "gracePeriodDays": 2,
     "killGangerPoints": 2,
+    "lossChanceCap": 0.3,
+    "contestMargin": 10,
+    "contestWinsNeeded": 1,
+    "contestWinBonus": {
+        "min": 10,
+        "max": 15
+    },
+    "expansion": {
+        "expandAt": 75,
+        "chaosChance": 0.02,
+        "entryMin": 10,
+        "entryMax": 15,
+        "maxGangs": 4,
+        "withdrawBelow": 5
+    },
+    "phases": {
+        "contest": {
+            "pending": 1,
+            "recovering": 1
+        },
+        "expansion": {
+            "pending": 1,
+            "recovering": 1
+        },
+        "withdrawal": {
+            "pending": 3,
+            "recovering": 1
+        }
+    },
+    "neighbors": [
+        ["arasaka_waterfront", "northside"],
+        ["arasaka_waterfront", "little_china"],
+        ["arasaka_waterfront", "kabuki"],
+        ["northside", "kabuki"],
+        ["little_china", "kabuki"],
+        ["japantown", "north_oak"],
+        ["japantown", "charter_hill"],
+        ["north_oak", "charter_hill"],
+        ["downtown", "corpo_plaza"],
+        ["wellsprings", "vista_del_rey"],
+        ["wellsprings", "the_glen"],
+        ["vista_del_rey", "the_glen"],
+        ["arroyo", "rancho_coronado"],
+        ["coastview", "west_wind_estate"],
+        ["little_china", "downtown"],
+        ["little_china", "corpo_plaza"],
+        ["kabuki", "corpo_plaza"],
+        ["kabuki", "japantown"],
+        ["northside", "north_oak"],
+        ["corpo_plaza", "japantown"],
+        ["downtown", "wellsprings"],
+        ["corpo_plaza", "wellsprings"],
+        ["corpo_plaza", "vista_del_rey"],
+        ["japantown", "vista_del_rey"],
+        ["charter_hill", "arroyo"],
+        ["charter_hill", "rancho_coronado"],
+        ["japantown", "arroyo"],
+        ["vista_del_rey", "arroyo"],
+        ["the_glen", "arroyo"],
+        ["the_glen", "coastview"],
+        ["wellsprings", "coastview"],
+        ["coastview", "arroyo"]
+    ],
     "turfs": {
         "arasaka_waterfront": {
             "algo": {
@@ -27,7 +91,7 @@
             "algo": {
                 "chaosCoeff": 0.3,
                 "core": true,
-                "decayCoeff": 0.1,
+                "decayCoeff": 0.5,
                 "floor": 10
             },
             "district": "Santo Domingo",
@@ -68,7 +132,7 @@
             "algo": {
                 "chaosCoeff": 0.3,
                 "core": true,
-                "decayCoeff": 0.1,
+                "decayCoeff": 0.5,
                 "floor": 10
             },
             "district": "Pacifica",
@@ -138,7 +202,7 @@
             "algo": {
                 "chaosCoeff": 0.3,
                 "core": true,
-                "decayCoeff": 0.1,
+                "decayCoeff": 0.5,
                 "floor": 10
             },
             "district": "Westbrook",
@@ -219,7 +283,7 @@
             "algo": {
                 "chaosCoeff": 0.3,
                 "core": true,
-                "decayCoeff": 0.1,
+                "decayCoeff": 0.5,
                 "floor": 10
             },
             "district": "Watson",
@@ -258,7 +322,7 @@
             "algo": {
                 "chaosCoeff": 0.3,
                 "core": true,
-                "decayCoeff": 0.1,
+                "decayCoeff": 0.5,
                 "floor": 10
             },
             "district": "Heywood",
@@ -319,7 +383,7 @@
             "algo": {
                 "chaosCoeff": 0.4,
                 "core": true,
-                "decayCoeff": 0.2,
+                "decayCoeff": 0.5,
                 "floor": 10
             },
             "district": "Pacifica",
