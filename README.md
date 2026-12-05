@@ -1,5 +1,9 @@
 # Senor Cinco
 
+A mad, ambitious project to turn Cyberpunk into a spiritual successor to Saint's Row.
+
+## Dependencies
+
 | Dependency | Tested version | Required |
 |---|---|---|
 | Cyberpunk 2077 | 2.5 | yes |
@@ -15,3 +19,11 @@
 | Street Allegiance | 2.1 | yes |
 | RedWindows | | no |
 | RedscriptConfigFramework | | with RedWindows |
+
+## Highly Recommended Companion Mods
+
+- **Night City Alive, Lite** - Without it, you will not be ambushed in traffic by enemy gangs when your Street Allegiance gang is configured as 'Friendly'.
+
+## Street Allegiance Notes
+
+Select 'Friendly' or 'Neutral' to the gang you have chosen to associate with in this mod's (per-save) settings. With NCA, you probably want to pick 'Friendly', so you can have the gang fights. If 'Friendly' interferes with any quests, dial it back to 'Neutral'. Not a problem!
