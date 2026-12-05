@@ -15,12 +15,17 @@ import sr5.Ui.*
 //   <id>_known   script only: has been opened or closed at least once
 //
 // Ids are baked into saves: never rename one that has shipped.
+//
+// Optional config key `against`: "owner", "challenger" or a gang id. The
+// mission's score then moves points between the player's gang and that gang
+// only (FactionScoreCard.Transfer); without it, the proportional rebalance.
 public class TurfMission {
     private let m_id: String;
     private let m_subdistrict: Int32;
     private let m_repeatable: Bool;
     private let m_win: Int32;
     private let m_lose: Int32;
+    private let m_against: ref<MissionOpponent>;
 
     private let m_system: wref<TurfSystem>;
     private let m_listenerId: Uint32;
@@ -38,6 +43,12 @@ public class TurfMission {
 
     // Read extra config keys.
     protected func OnConfigure(map: ref<JsonMap>) -> Void {}
+
+    // Who the score is taken from when the config has no `against` key.
+    // Null = proportional rebalance.
+    protected func DefaultOpponent() -> ref<MissionOpponent> {
+        return null;
+    }
 
     // Open or close to match the turf. Runs on load, daily, and when the
     // turf's score or owner changes. Base: open once, the first time seen.
@@ -94,6 +105,15 @@ public class TurfMission {
         self.m_repeatable = map.Bool("repeatable", false);
         self.m_win = map.Int("win", 0);
         self.m_lose = map.Int("lose", 0);
+        if map.Contains("against") {
+            self.m_against = MissionOpponent.Parse(map);
+            if !IsDefined(self.m_against) {
+                RedLog.AppendLevel("sr5", "ERROR", "Mission " + self.m_id
+                    + " has an unknown \"against\"; use \"owner\", \"challenger\" or a gang id");
+            }
+        } else {
+            self.m_against = self.DefaultOpponent();
+        }
         self.m_system = system;
         self.LoadPin(map);
         self.OnConfigure(map);
@@ -228,7 +248,8 @@ public class TurfMission {
         }
         // Score while still open, so the score change can't reopen this
         // mission before the graph has seen _open at 0.
-        this.m_system.ApplyMissionScore(this.m_subdistrict, value == 1 ? this.m_win : this.m_lose);
+        // Also before OnWon(), so "owner" still means the defeated owner.
+        this.m_system.ApplyMissionScore(this.m_subdistrict, value == 1 ? this.m_win : this.m_lose, this.m_against);
         this.Close();
 
         let turf: wref<Turf> = this.m_system.GetTurfBySubdistrict(this.m_subdistrict);
@@ -274,5 +295,52 @@ public class TurfMission {
 
     protected final func Write(fact: CName, value: Int32) {
         this.Quests().SetFact(fact, value);
+    }
+}
+
+// The gang a mission's score is taken from (config key `against`), resolved
+// when the result arrives. Loner = no one: the score is rebalanced instead.
+abstract public class MissionOpponent {
+    public func Resolve(turf: wref<Turf>, system: wref<TurfSystem>) -> FactionIdentifier;
+
+    // "owner", "challenger" or a gang id (number or numeric string).
+    // Null if the value is none of those.
+    public static func Parse(map: ref<JsonMap>) -> ref<MissionOpponent> {
+        let text: String = map.Text("against", "");
+        if Equals(text, "owner") { return new OwnerOpponent(); }
+        if Equals(text, "challenger") { return new ChallengerOpponent(); }
+
+        let id: Int32 = Equals(text, "") ? map.Int("against", 0) : StringToInt(text, 0);
+        let gang: FactionIdentifier = MakeFactionIdentifier(id);
+        if Equals(gang, FactionIdentifier.Loner) {
+            return null;
+        }
+        return GangOpponent.Create(gang);
+    }
+}
+
+public class OwnerOpponent extends MissionOpponent {
+    public func Resolve(turf: wref<Turf>, system: wref<TurfSystem>) -> FactionIdentifier {
+        return IsDefined(turf) ? turf.GetOwner() : FactionIdentifier.Loner;
+    }
+}
+
+public class ChallengerOpponent extends MissionOpponent {
+    public func Resolve(turf: wref<Turf>, system: wref<TurfSystem>) -> FactionIdentifier {
+        return IsDefined(system) ? system.GetChallenger(turf) : FactionIdentifier.Loner;
+    }
+}
+
+public class GangOpponent extends MissionOpponent {
+    private let m_gang: FactionIdentifier;
+
+    public static func Create(gang: FactionIdentifier) -> ref<GangOpponent> {
+        let self: ref<GangOpponent> = new GangOpponent();
+        self.m_gang = gang;
+        return self;
+    }
+
+    public func Resolve(turf: wref<Turf>, system: wref<TurfSystem>) -> FactionIdentifier {
+        return this.m_gang;
     }
 }

@@ -12,6 +12,7 @@
             "district": "Watson",
             "districtId": 128,
             "homeGang": 0,
+            "owner": 1,
             "reinforcementScores": {
                 "capacity": 13,
                 "scores": {
@@ -52,6 +53,7 @@
             "district": "Westbrook",
             "districtId": 131,
             "homeGang": 0,
+            "owner": 5,
             "reinforcementScores": {
                 "capacity": 13,
                 "scores": {
@@ -162,6 +164,7 @@
             "district": "Watson",
             "districtId": 128,
             "homeGang": 0,
+            "owner": 1,
             "reinforcementScores": {
                 "capacity": 13,
                 "scores": {
@@ -182,6 +185,7 @@
             "district": "Watson",
             "districtId": 128,
             "homeGang": 0,
+            "owner": 1,
             "reinforcementScores": {
                 "capacity": 13,
                 "scores": {
@@ -201,12 +205,12 @@
             "district": "Westbrook",
             "districtId": 131,
             "homeGang": 0,
+            "owner": 5,
             "reinforcementScores": {
                 "capacity": 13,
                 "scores": {
-                    "5": 35,
-                    "6": 20,
-                    "9": 45
+                    "3": 48,
+                    "5": 52
                 }
             },
             "subdistrictId": 99
@@ -280,6 +284,7 @@
             "district": "Heywood",
             "districtId": 71,
             "homeGang": 0,
+            "owner": 8,
             "reinforcementScores": {
                 "capacity": 13,
                 "scores": {

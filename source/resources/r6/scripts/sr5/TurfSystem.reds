@@ -24,6 +24,14 @@ public class Turf {
     private let m_subdistrict: Int32;
     private let m_lastvisited: Int32;
 
+    // Derived, never saved: Loner = not contested. Only RecomputeChallenger()
+    // writes it, so per-frame readers get a field read.
+    private let m_challenger: FactionIdentifier;
+
+    // Derived at init/load: this subdistrict's District record, for
+    // VanillaGangSync. TDBID.None() if it has none.
+    private let m_districtRecord: TweakDBID;
+
     // This turf's missions, owned by TurfSystem. Rebuilt by LinkMissions().
     private let m_missions: [wref<TurfMission>];
 
@@ -124,6 +132,30 @@ public class Turf {
 
     public final func GetHomeGang() -> FactionIdentifier {
         return this.m_homeGang;
+    }
+
+    public final func GetChallenger() -> FactionIdentifier {
+        return this.m_challenger;
+    }
+
+    // After any change to the scores or the owner. O(gangs). True if the
+    // challenger is now a different gang (or contested state changed).
+    public final func RecomputeChallenger(margin: Int32) -> Bool {
+        let before: FactionIdentifier = this.m_challenger;
+        if IsDefined(this.m_scorecard) {
+            this.m_challenger = this.m_scorecard.GetChallenger(this.m_owner, margin);
+        } else {
+            this.m_challenger = FactionIdentifier.Loner;
+        }
+        return NotEquals(before, this.m_challenger);
+    }
+
+    public final func GetDistrictRecord() -> TweakDBID {
+        return this.m_districtRecord;
+    }
+
+    public final func SetDistrictRecord(record: TweakDBID) {
+        this.m_districtRecord = record;
     }
 
     public final func MarkVisited() {
@@ -227,6 +259,21 @@ public class TurfSystem extends ScriptableSystem {
     private let m_visitPending: Bool;
     private let m_dayDecayRate: Int32;
 
+    // A gang within this many points of the owner (or above) contests it.
+    private let m_contestMargin: Int32;
+
+    // Bumped on every change a UI could show. UIs compare it with the value
+    // they last drew and skip the redraw when equal.
+    private let m_version: Int32;
+
+    // Kill batching: a kill only counts into m_pendingKills (slot =
+    // FactionIdentifier) and one 0 s callback applies them all, so a burst
+    // of kills in one frame costs one score/mission pass.
+    private let m_pendingKills: [Int32];
+    private let m_pendingKillTurf: wref<Turf>;
+    private let m_killFlushId: DelayID;
+    private let m_killFlushScheduled: Bool;
+
     public static func GetInstance(gameInstance: GameInstance) -> ref<TurfSystem> {
         let container: ref<ScriptableSystemsContainer> = GameInstance.GetScriptableSystemsContainer(gameInstance);
         if !IsDefined(container) {
@@ -243,10 +290,13 @@ public class TurfSystem extends ScriptableSystem {
     // Session/Ready can fire before we know whether this save has a gang, so
     // listen from the start; Sleep() stops it.
     public func OnAttach() {
+        this.ResetKillBatch();
         this.RegisterSessionCallbacks();
     }
 
     public func OnDetach() {
+        // a session change drops the pending callback with it
+        this.ResetKillBatch();
         for mission in this.m_missions {
             mission.StopListening();
         }
@@ -270,11 +320,28 @@ public class TurfSystem extends ScriptableSystem {
         }
     }
 
-    // No gang in this save: nothing is read or written. With no turfs loaded,
-    // kills and district changes do nothing either. Joining a gang calls
-    // Initialize() again, which wakes it.
+    // No gang in this save: no turf state is read or written. With no turfs
+    // loaded, kills and district changes do nothing either. Joining a gang
+    // calls Initialize() again, which wakes it.
     private final func Sleep() {
         this.UnregisterSessionCallbacks();
+        this.ResetVanillaGangs();
+    }
+
+    // A save with a gang loaded earlier in this game process may have left
+    // its gang lists in TweakDB: put the vanilla (empty) ones back for every
+    // configured turf. Load path only.
+    private final func ResetVanillaGangs() {
+        let turfs: ref<JsonMap> = ModStorage.Open("sr5").ReadJson("turf_config.json").AsMap().Map("turfs");
+        if !IsDefined(turfs) {
+            return;
+        }
+        for name in turfs.KeyList() {
+            let turfCfg: ref<JsonMap> = turfs.Map(name);
+            if IsDefined(turfCfg) && turfCfg.Contains("subdistrictId") {
+                VanillaGangSync.Clear(VanillaGangSync.RecordFor(turfCfg.Int("subdistrictId", -1)));
+            }
+        }
     }
 
     public func Initialize(gameInstance: GameInstance) {
@@ -292,6 +359,7 @@ public class TurfSystem extends ScriptableSystem {
     
         this.m_dayDecayRate = cfgRoot.Int("decayRatePerDay", 1);
         this.m_killGangerPoints = cfgRoot.Int("killGangerPoints", 2);
+        this.m_contestMargin = cfgRoot.Int("contestMargin", 10);
 
         // Build initial turf state
         if !this.IsStarted() {
@@ -302,6 +370,9 @@ public class TurfSystem extends ScriptableSystem {
             }
             this.RebuildIndex();
         }
+        // Also covers turfs OnSessionReady loaded before the margin was read.
+        this.RecomputeAllChallengers();
+        this.Bump();
 
         this.LoadMissions(cfgRoot.Map("turfs"));
 
@@ -324,6 +395,58 @@ public class TurfSystem extends ScriptableSystem {
         return IsDefined(turf) && Equals(turf.GetOwner(), this.GetPlayerFaction());
     }
 
+    // The only definition of contested: a turf is contested when this is not
+    // Loner. Cached per turf, so safe on per-frame paths.
+    public final func GetChallenger(turf: wref<Turf>) -> FactionIdentifier {
+        if !IsDefined(turf) {
+            return FactionIdentifier.Loner;
+        }
+        return turf.GetChallenger();
+    }
+
+    public final func IsContested(turf: wref<Turf>) -> Bool {
+        return NotEquals(this.GetChallenger(turf), FactionIdentifier.Loner);
+    }
+
+    public final func IsPlayerChallenger(turf: wref<Turf>) -> Bool {
+        let faction: FactionIdentifier = this.GetPlayerFaction();
+        return NotEquals(faction, FactionIdentifier.Loner) && Equals(this.GetChallenger(turf), faction);
+    }
+
+    public final func GetVersion() -> Int32 {
+        return this.m_version;
+    }
+
+    private final func Bump() {
+        this.m_version += 1;
+    }
+
+    // After a turf's score or owner changed: the cached challenger first,
+    // since missions read it. Does not bump the version; callers do, once.
+    private final func RefreshTurf(turf: wref<Turf>) {
+        if !IsDefined(turf) {
+            return;
+        }
+        // the vanilla list shows owner + challenger: rewrite only on a change
+        if turf.RecomputeChallenger(this.m_contestMargin) {
+            this.SyncVanillaGangs(turf);
+        }
+        this.EvaluateMissions(turf);
+    }
+
+    // Init and load only: O(turfs × gangs). Also rewrites every vanilla gang
+    // list, since runtime TweakDB edits aren't saved.
+    private final func RecomputeAllChallengers() {
+        for turf in this.m_turfs {
+            turf.RecomputeChallenger(this.m_contestMargin);
+            this.SyncVanillaGangs(turf);
+        }
+    }
+
+    private final func SyncVanillaGangs(turf: wref<Turf>) {
+        VanillaGangSync.Write(turf.GetDistrictRecord(), turf.GetOwner(), turf.GetChallenger());
+    }
+
     // 0 if the turf has no scores.
     public final func GetPlayerScore(turf: wref<Turf>) -> Int32 {
         if !IsDefined(turf) || !IsDefined(turf.GetScoreCard()) {
@@ -339,6 +462,9 @@ public class TurfSystem extends ScriptableSystem {
         }
         let wasMine: Bool = this.IsPlayerTurf(turf);
         turf.SetOwner(faction);
+        // the challenger is relative to the owner; missions below read it
+        turf.RecomputeChallenger(this.m_contestMargin);
+        this.SyncVanillaGangs(turf);
         this.UpdateRank(turf);
         if wasMine {
             for mission in turf.GetMissions() {
@@ -346,6 +472,7 @@ public class TurfSystem extends ScriptableSystem {
             }
         }
         this.EvaluateMissions(turf);
+        this.Bump();
     }
 
     // sr5_rank counts turfs captured for the first time since joining the gang;
@@ -359,6 +486,7 @@ public class TurfSystem extends ScriptableSystem {
         if quests.GetFact(heldFact) == 0 {
             quests.SetFact(heldFact, 1);
             quests.SetFact(n"sr5_rank", quests.GetFact(n"sr5_rank") + 1);
+            this.Bump();
         }
     }
 
@@ -401,6 +529,7 @@ public class TurfSystem extends ScriptableSystem {
             this.EvaluateMissions(each);
         }
         quests.SetFact(n"sr5_switched", 1);
+        this.Bump();
     }
 
     // Call after a turf's score or owner changed. Only touches its missions.
@@ -413,13 +542,39 @@ public class TurfSystem extends ScriptableSystem {
         }
     }
 
-    public final func ApplyMissionScore(subdistrictId: Int32, delta: Int32) {
+    // Without `against`, or when it resolves to Loner or the player's own
+    // gang, the score goes through the proportional rebalance. With it, the
+    // points move between the player's gang and that gang only: a win takes
+    // up to `delta` from it (less if it has fewer), a loss gives it up to
+    // -delta, never taking the player below the turf's floor.
+    public final func ApplyMissionScore(subdistrictId: Int32, delta: Int32, opt against: ref<MissionOpponent>) {
         let turf: wref<Turf> = this.GetTurfBySubdistrict(subdistrictId);
-        if IsDefined(turf) && IsDefined(turf.GetScoreCard()) {
-            let vars: TurfAlgoVars = turf.GetVariables();
-            turf.GetScoreCard().AdjustScore(this.GetPlayerFaction(), delta, vars.floor);
-            this.EvaluateMissions(turf);
+        if !IsDefined(turf) || !IsDefined(turf.GetScoreCard()) {
+            return;
         }
+        let card: wref<FactionScoreCard> = turf.GetScoreCard();
+        let vars: TurfAlgoVars = turf.GetVariables();
+        let player: FactionIdentifier = this.GetPlayerFaction();
+        let opponent: FactionIdentifier = FactionIdentifier.Loner;
+        if IsDefined(against) {
+            opponent = against.Resolve(turf, this);
+        }
+
+        if NotEquals(opponent, FactionIdentifier.Loner) && NotEquals(opponent, player) {
+            if delta > 0 {
+                // nothing to take from them: fall back to the rebalance so
+                // the win still counts
+                if card.Transfer(opponent, player, delta) == 0 {
+                    card.AdjustScore(player, delta, vars.floor);
+                }
+            } else {
+                card.Transfer(player, opponent, -delta, vars.floor);
+            }
+        } else {
+            card.AdjustScore(player, delta, vars.floor);
+        }
+        this.RefreshTurf(turf);
+        this.Bump();
     }
 
     // Safe to call any time: does nothing until SR5 is started and both the
@@ -519,6 +674,8 @@ public class TurfSystem extends ScriptableSystem {
         if next == this.m_currentTurf {
             return;
         }
+        // kills so far count for the turf they happened in
+        this.FlushKills();
         this.m_currentTurf = next;
 
         // Leaving (or switching turf) voids the pending visit: the player has
@@ -542,16 +699,80 @@ public class TurfSystem extends ScriptableSystem {
         }
     }
 
-    // When the player kills a ganger, that counts!
+    // When the player kills a ganger, that counts! O(1): the kill is only
+    // counted here; FlushKills() applies the whole batch next frame.
     public final func OnPlayerKill(turf: wref<Turf>, killedGang: FactionIdentifier) {
-        if NotEquals(killedGang, this.GetPlayerFaction()) {
-            let vars: TurfAlgoVars = turf.GetVariables();
-            turf.GetScoreCard().AdjustScore(killedGang, -this.m_killGangerPoints, vars.floor);
-        } else {
-            let vars: TurfAlgoVars = turf.GetVariables();
-            turf.GetScoreCard().AdjustScore(this.GetPlayerFaction(), -this.m_killGangerPoints, vars.floor);
+        if !IsDefined(turf) {
+            return;
         }
-        this.EvaluateMissions(turf);
+        // one batch = one turf
+        if this.m_killFlushScheduled && turf != this.m_pendingKillTurf {
+            this.FlushKills();
+        }
+        let i: Int32 = EnumInt(killedGang);
+        if i >= ArraySize(this.m_pendingKills) {
+            ArrayResize(this.m_pendingKills, i + 1);
+        }
+        this.m_pendingKills[i] += 1;
+        this.m_pendingKillTurf = turf;
+
+        if !this.m_killFlushScheduled {
+            let cb: ref<Sr5KillFlushCallback> = new Sr5KillFlushCallback();
+            cb.system = this;
+            this.m_killFlushId = GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(cb, 0.0);
+            this.m_killFlushScheduled = true;
+        }
+    }
+
+    public final func OnKillFlushTimer() {
+        // already fired: nothing to cancel
+        this.m_killFlushScheduled = false;
+        this.FlushKills();
+    }
+
+    // One AdjustScore per gang that lost members, then one challenger
+    // recompute, one mission pass and one version bump. O(gangs).
+    private final func FlushKills() {
+        if this.m_killFlushScheduled {
+            GameInstance.GetDelaySystem(this.GetGameInstance()).CancelCallback(this.m_killFlushId);
+            this.m_killFlushScheduled = false;
+        }
+        let turf: wref<Turf> = this.m_pendingKillTurf;
+        this.m_pendingKillTurf = null;
+        if !IsDefined(turf) || !IsDefined(turf.GetScoreCard()) {
+            this.ClearPendingKills();
+            return;
+        }
+        let card: wref<FactionScoreCard> = turf.GetScoreCard();
+        let vars: TurfAlgoVars = turf.GetVariables();
+        let i: Int32 = 0;
+        while i < ArraySize(this.m_pendingKills) {
+            let kills: Int32 = this.m_pendingKills[i];
+            if kills > 0 {
+                card.AdjustScore(MakeFactionIdentifier(i), -kills * this.m_killGangerPoints, vars.floor);
+                this.m_pendingKills[i] = 0;
+            }
+            i += 1;
+        }
+        this.RefreshTurf(turf);
+        this.Bump();
+    }
+
+    private final func ClearPendingKills() {
+        let i: Int32 = 0;
+        while i < ArraySize(this.m_pendingKills) {
+            this.m_pendingKills[i] = 0;
+            i += 1;
+        }
+    }
+
+    // Drops a batch whose callback can no longer fire (session change) or
+    // whose turf objects are being replaced (load).
+    private final func ResetKillBatch() {
+        this.m_killFlushScheduled = false;
+        this.m_pendingKillTurf = null;
+        ArrayResize(this.m_pendingKills, EnumInt(FactionIdentifier.Aldecaldos) + 1);
+        this.ClearPendingKills();
     }
 
     private final func CancelVisitTimer() {
@@ -582,6 +803,7 @@ public class TurfSystem extends ScriptableSystem {
 
         for turf in this.m_turfs {
             this.m_bySubdistrict[turf.GetSubdistrict()] = turf;
+            turf.SetDistrictRecord(VanillaGangSync.RecordFor(turf.GetSubdistrict()));
         }
     }
 
@@ -668,8 +890,9 @@ public class TurfSystem extends ScriptableSystem {
                 }
             }
 
-            this.EvaluateMissions(turf);
+            this.RefreshTurf(turf);
         }
+        this.Bump();
     }
 
     protected cb func OnSessionReady(event: ref<GameSessionEvent>) {
@@ -688,13 +911,19 @@ public class TurfSystem extends ScriptableSystem {
             store.ReadJson("turf_state_" + IntToString(restoredUID) + ".json").AsMap();
         let turfs: ref<JsonMap> =
             cfgRoot.Map("turfs");
+        // kills counted against the old turf objects
+        this.ResetKillBatch();
         for turf in turfs.KeyList() {
             ArrayPush(this.m_turfs, Turf.Deserialize(turfs.Map(turf), turf));
         }
         this.RebuildIndex();
+        // Before SyncMissions: missions read the challenger. If Initialize()
+        // hasn't read the margin yet, it recomputes these again.
+        this.RecomputeAllChallengers();
         // Turf objects were just replaced; re-resolve where the player is.
         this.SyncCurrentTurf();
         this.SyncMissions();
+        this.Bump();
 
         let service: ref<SenorCincoUIDService> = SenorCincoUIDService.GetInstance();
         if IsDefined(service) {
@@ -742,6 +971,16 @@ public class Sr5TurfVisitCallback extends DelayCallback {
     public func Call() -> Void {
         if IsDefined(this.system) {
             this.system.OnVisitTimerElapsed(this.turf);
+        }
+    }
+}
+
+public class Sr5KillFlushCallback extends DelayCallback {
+    public let system: wref<TurfSystem>;
+
+    public func Call() -> Void {
+        if IsDefined(this.system) {
+            this.system.OnKillFlushTimer();
         }
     }
 }

@@ -19,6 +19,16 @@ public class Sr5StatusWindow extends ScriptableSystem {
   // Combo labels built from m_hoodShown; rebuilt only when that changes.
   private let m_hoodOptions: [String];
 
+  // What the last full redraw showed. A tick that finds all of these
+  // unchanged, and no combo pick, skips the redraw: RedWindows keeps
+  // widgets by id, so they keep showing the last values.
+  private let m_drawn: Bool;
+  private let m_drawnVersion: Int32;
+  private let m_drawnFaction: Int32;
+  private let m_drawnRank: Int32;
+  // The hood bars and combo exist (TurfSystem resolved, not a Loner).
+  private let m_hoodsDrawn: Bool;
+
   private func OnAttach() -> Void {
     this.m_ticking = true;
     this.ScheduleTick(0.5);
@@ -30,6 +40,7 @@ public class Sr5StatusWindow extends ScriptableSystem {
     // never tick again. (RedWindows page, "Refresh from
     // Session/Ready" section.)
     this.m_ticking = false;
+    this.m_drawn = false;
   }
 
   private func ScheduleTick(delaySeconds: Float) -> Void {
@@ -84,6 +95,23 @@ public class Sr5StatusWindow extends ScriptableSystem {
 
     let faction: Int32 = system.GetFact(n"sr5_faction");
     let rank: Int32 = system.GetFact(n"sr5_rank");
+
+    // Skip the redraw when nothing changed. The combo is still read every
+    // tick; a pick falls through to the full redraw, which handles it.
+    if !fresh && this.m_drawn && IsDefined(this.m_turfsys)
+        && this.m_drawnVersion == this.m_turfsys.GetVersion()
+        && this.m_drawnFaction == faction && this.m_drawnRank == rank {
+      if !this.m_hoodsDrawn || w.Combo(n"hood_pick", "", this.m_hoodOptions, 0) == 0 {
+        return;
+      }
+    }
+    this.m_drawn = IsDefined(this.m_turfsys);
+    if this.m_drawn {
+      this.m_drawnVersion = this.m_turfsys.GetVersion();
+    }
+    this.m_drawnFaction = faction;
+    this.m_drawnRank = rank;
+    this.m_hoodsDrawn = false;
 
     w.CollapsingHeader(n"stats", "Stats");
 
@@ -163,6 +191,7 @@ public class Sr5StatusWindow extends ScriptableSystem {
         i += 1;
       }
       w.SectionEnd();
+      this.m_hoodsDrawn = true;
     }
   }
 

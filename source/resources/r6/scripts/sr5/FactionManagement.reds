@@ -92,6 +92,23 @@ public func AffiliationToFactionIdentifier(faction: gamedataAffiliation) -> Fact
     }
 }
 
+// The vanilla Affiliation record (Factions.*) for a gang; TDBID.None() for Loner.
+public func FactionIdentifierToAffiliationID(faction: FactionIdentifier) -> TweakDBID {
+    switch faction {
+        case FactionIdentifier.Maelstrom: return t"Factions.Maelstrom";
+        case FactionIdentifier.Mox: return t"Factions.TheMox";
+        case FactionIdentifier.VoodooBoys: return t"Factions.VoodooBoys";
+        case FactionIdentifier.TygerClaws: return t"Factions.TygerClaws";
+        case FactionIdentifier.Scavengers: return t"Factions.Scavengers";
+        case FactionIdentifier.SixthStreet: return t"Factions.SixthStreet";
+        case FactionIdentifier.Valentinos: return t"Factions.Valentinos";
+        case FactionIdentifier.Animals: return t"Factions.Animals";
+        case FactionIdentifier.Wraiths: return t"Factions.Wraiths";
+        case FactionIdentifier.Aldecaldos: return t"Factions.Aldecaldos";
+        default: return TDBID.None();
+    }
+}
+
 struct FactionEntry {
     public let id: FactionIdentifier;
 
@@ -307,6 +324,58 @@ public class FactionScoreCard {
         RWLock.ReleaseShared(this.m_lock);
 
         return MakeFactionIdentifier(best);
+    }
+
+    // The highest other gang whose score is within `margin` of the owner's,
+    // or above it; Loner if none. A Loner owner counts as score 0, but only
+    // gangs above `margin` challenge it. Gangs at 0 never challenge.
+    public func GetChallenger(owner: FactionIdentifier, margin: Int32) -> FactionIdentifier {
+        let o: Int32 = EnumInt(owner);
+        let best: Int32 = 0;
+        let i: Int32 = 1;
+
+        RWLock.AcquireShared(this.m_lock);
+        let size: Int32 = ArraySize(this.m_scores);
+        // lowest score that still challenges
+        let threshold: Int32;
+        if o == 0 || o >= size {
+            threshold = margin + 1;
+        } else {
+            threshold = Max(1, this.m_scores[o] - margin);
+        }
+        while i < size {
+            if i != o && this.m_factions[i] == 1 && this.m_scores[i] >= threshold
+                && (best == 0 || this.m_scores[i] > this.m_scores[best]) {
+                best = i;
+            }
+            i += 1;
+        }
+        RWLock.ReleaseShared(this.m_lock);
+
+        return MakeFactionIdentifier(best);
+    }
+
+    // Moves up to `amount` points from `from` to `to`; every other faction
+    // keeps its score, so the total stays the same. `from` doesn't drop below
+    // min(fromFloor, its current score), and moves nothing if inactive.
+    // Activates `to` if needed. Returns the points moved.
+    public func Transfer(from: FactionIdentifier, to: FactionIdentifier, amount: Int32, opt fromFloor: Int32) -> Int32 {
+        let f: Int32 = EnumInt(from);
+        let t: Int32 = EnumInt(to);
+        let moved: Int32 = 0;
+
+        RWLock.Acquire(this.m_lock);
+        let size: Int32 = ArraySize(this.m_scores);
+        if amount > 0 && f != t && f >= 0 && f < size && t >= 0 && t < size
+            && this.m_factions[f] == 1 {
+            moved = Max(0, Min(amount, this.m_scores[f] - fromFloor));
+            this.m_scores[f] -= moved;
+            this.m_scores[t] += moved;
+            this.m_factions[t] = 1;
+        }
+        RWLock.Release(this.m_lock);
+
+        return moved;
     }
 
     // Caller must hold m_lock exclusively.
